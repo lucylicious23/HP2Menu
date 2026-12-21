@@ -20,7 +20,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     sprintf_s(iniPath, "%s.ini", base);
 
     util::LogInit(logPath);
-    util::Log("HP2Menu v0.33 geladen (%s)", base);
+    util::Log("HP2Menu v0.34.1 geladen (%s)", base);
     game::CheckExe();
     features::Init(iniPath);
 

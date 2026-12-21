@@ -93,7 +93,7 @@ Applies from the next race started from the main menu.
 | Camera view from the police helicopter | Untested |
 | Five saved camera positions | Tested |
 | Screenshot to PNG without the menu (Pictures\HP2Menu) | Tested |
-| Screenshot with the menu, for pictures of the menu itself | Untested |
+| Screenshot with the menu, for pictures of the menu itself | Tested |
 | Car cameras: preset shots attached to the car | Tested |
 | Camera paths from keyframes | Tested |
 | Cinema camera: TV-style roadside cameras that follow the car and cut to the next shot. Placement uses the game's jump-camera logic, a road corridor from the AI path and the game's collision queries. Six shot types, handheld shake, zoom gestures, focus on nearby police or opponents. | Partly tested. It can still clip into rock and tunnel ceilings, which have no collision. |

@@ -19,7 +19,7 @@
   <a href="https://github.com/lucylicious23/hp2-research"><b>Research</b></a>
 </p>
 
-<!-- <p align="center"><img src="docs/images/hero.jpg" alt="HP2Menu in a night pursuit" width="100%"></p> -->
+![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/hero.jpg)
 
 Drop one file into the game folder, press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera, replays like on the PlayStation 2, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. Everything is built from the game's own systems, and no game file is changed.
 
@@ -29,6 +29,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 ## Contents
 
 - [Highlights](#highlights)
+- [Gallery](#gallery)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Controls](#controls)
@@ -41,9 +42,11 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ## Highlights
 
+![The HP2Menu main menu over a race at sunset](docs/images/menu.jpg)
+
 ### <img src="docs/icons/camera.svg" width="24" height="24" alt=""> Cameras and replays
 
-<!-- ![Cinema camera](docs/images/cinema.jpg) -->
+![The cinema camera page and a roadside shot of the race](docs/images/cinema.jpg)
 
 - Free camera with zoom, roll and photo mode. Screenshots on F12, with or without the menu.
 - A cinema camera that films the race like a TV broadcast: roadside cameras, crane shots, tracking shots and helicopter views, with cuts between them.
@@ -52,7 +55,10 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ### <img src="docs/icons/weather.svg" width="24" height="24" alt=""> Weather and time of day
 
-<!-- ![Thunderstorm](docs/images/storm.jpg) -->
+<p>
+  <img src="docs/images/storm.jpg" width="49%" alt="A lightning flash over a pursuit on the bridge in the rain">
+  <img src="docs/images/sunset.jpg" width="49%" alt="A street at sunset with low sun and long shadows">
+</p>
 
 - A day that passes in game time, from night through sunrise and noon to sunset. The sun and moon move, and car shadows turn with them.
 - Thunderstorms with lightning, and rain with streaks and drops on the lens.
@@ -61,7 +67,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ### <img src="docs/icons/tuning.svg" width="24" height="24" alt=""> Physics and tuning
 
-<!-- ![Physics and tuning](docs/images/tuning.jpg) -->
+![The physics and tuning page with the telemetry panel](docs/images/tuning.jpg)
 
 - Engine, gearbox, drive layout, tyres, steering, suspension and brakes, with presets from Balanced to Drift.
 - The game's own functions recalculate every value, and one button restores the original car.
@@ -69,7 +75,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ### <img src="docs/icons/police.svg" width="24" height="24" alt=""> Police, AI and chaos
 
-<!-- ![3D overlays](docs/images/overlays.jpg) -->
+![3D overlays: the AI driving paths, road edges and boxes around the cars](docs/images/overlays.jpg)
 
 - Start pursuits, call backup, roadblocks and the helicopter. Choose how arrests work.
 - Control opponents, police and traffic as groups or car by car, and line them up in formations.
@@ -78,7 +84,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ### <img src="docs/icons/cut.svg" width="24" height="24" alt=""> Hidden and cut content
 
-<!-- ![Ambulance in traffic](docs/images/ambulance.jpg) -->
+![The unused ambulance driving in traffic](docs/images/ambulance.jpg)
 
 - An ambulance, a fire truck and a school bus. Their finished data ships with the game, but the game never uses it. HP2Menu puts them into traffic.
 - A browser for about 6,200 speech recordings that the game's speech index still lists, but whose audio the PC release does not contain.
@@ -87,6 +93,35 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 ### <img src="docs/icons/controller.svg" width="24" height="24" alt=""> Controller
 
 - Full Xbox controller support through XInput for driving, for the game's own menus and for the mod menu. Out of the box, the PC version hardly works with modern controllers.
+
+## Gallery
+
+All pictures were taken in the game with HP2Menu (F12). The game itself runs in German here, so a few labels of the original HUD are German.
+
+<p>
+  <img src="docs/images/g-palms.jpg" width="49%" alt="A McLaren F1 with police behind it in a rainstorm">
+  <img src="docs/images/g-waterfall.jpg" width="49%" alt="A pursuit past a waterfall in the rain">
+</p>
+
+<p>
+  <img src="docs/images/g-helicopter.jpg" width="49%" alt="The police helicopter over a crash on a mountain road">
+  <img src="docs/images/g-rollover.jpg" width="49%" alt="A patrol car rolls over a McLaren during a pursuit">
+</p>
+
+<p>
+  <img src="docs/images/g-falls-chase.jpg" width="49%" alt="Police cars chase a McLaren past two waterfalls">
+  <img src="docs/images/g-viper.jpg" width="49%" alt="A green Dodge Viper at sunset by the sea">
+</p>
+
+<p>
+  <img src="docs/images/g-headlights.jpg" width="49%" alt="Headlight glows at dusk">
+  <img src="docs/images/g-gravity.jpg" width="49%" alt="Cars thrown through the air by sideways gravity">
+</p>
+
+<p>
+  <img src="docs/images/g-telemetry.jpg" width="49%" alt="The telemetry panel and pursuit info while racing">
+  <img src="docs/images/g-overpass.jpg" width="49%" alt="A free camera view over an overpass in the forest">
+</p>
 
 ## Requirements
 
