@@ -1,0 +1,32 @@
+# Build output
+build/
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.asi
+*.dll
+
+# Never commit game files
+*.exe
+*.viv
+*.fsh
+*.bnk
+*.asf
+*.mad
+*.o
+
+# Files the menu writes at runtime
+HP2Menu.ini
+HP2Menu.log
+HP2Menu_*.csv
+HP2Menu_*.tsv
+
+# Python and editors
+__pycache__/
+*.pyc
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini

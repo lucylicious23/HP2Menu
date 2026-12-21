@@ -1,0 +1,56 @@
+# Developing HP2Menu
+
+HP2Menu is a 32-bit DLL with the `.asi` extension, loaded by the Ultimate ASI Loader. It is written in C++17 and has no dependencies beyond the Windows SDK.
+
+## Building
+
+Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`, preferring Visual Studio 2022, which the releases are built with; Visual Studio 2026 also works. The result is `build\HP2Menu.asi`.
+
+Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
+
+## How it hooks into the game
+
+| Part | How |
+|---|---|
+| Loading | The ASI loader loads `scripts\HP2Menu.asi`. On start the menu checks the PE timestamp (`0x3DDD5A2C`) and image size of the executable and switches all game features off on an unknown build. |
+| Drawing | Hook on `IDirect3DDevice8::Present`. Own renderer with a GDI font atlas, one draw call. |
+| Menu input | Keyboard through `GetAsyncKeyState` (the game uses DirectInput 7 non-exclusively), controller through XInput. |
+| Blocking game input | Hooks on `GetDeviceState`/`GetDeviceData` of the game's input devices and on the window procedure. |
+| Simulation tick | The call to `Sim::Step` at `0x4D0370` is redirected. Cheats run at 60 Hz in the simulation thread. |
+| Safety | Every memory access is guarded by structured exception handling. Cars are recognized by their vtable. Code patches check the original bytes first and stay off if they differ. |
+
+The game runs its simulation in its own thread at a fixed 60 Hz, separate from the render thread. Drawing and the menu run in the render thread (`Present`). Cheats that act every tick, and values that replays depend on, such as wet grip, are written in the simulation thread, so a replay sees them at the same simulation step.
+
+## Source files
+
+All in `src`.
+
+| File | Contents |
+|---|---|
+| `dllmain.cpp` | Entry point, paths, log, installing the hooks |
+| `hooks.cpp` | Direct3D 8, DirectInput, window procedure and `Sim::Step` hooks; controller buttons into the game's keyboard state |
+| `game.cpp`, `game.h` | Game addresses and structures from the research |
+| `menu.cpp` | Menu framework: pages as functions, animation, notifications |
+| `renderer.cpp` | 2D renderer on the game's device |
+| `input.cpp` | Keyboard and XInput with key repeat |
+| `features.cpp` | Menu pages, per-tick cheats, overlay, settings, free camera, car cameras, camera paths |
+| `pad.cpp` | Controller support: XInput into the game's driving command, the game's menus with the controller |
+| `autopilot.cpp` | Autopilot: input hook, speed planner, calls into the game's AI helpers |
+| `cinema.cpp` | Cinema camera: shot placement from the jump-camera logic, road corridor, line-of-sight checks with the game's collision, shot direction |
+| `replay.cpp` | Replay: start, control, status, reason for early stops, log of menu actions, wet grip journal |
+| `physics.cpp` | Physics editor: per-car snapshot, factors, recalculation through the game's functions, loader bug fix |
+| `world.cpp` | World look: fog, light, sun, visibility, particles, time of day, storm, rain, wet road |
+| `audio.cpp` | Music player, volume, engine sound, police radio, speech jukebox |
+| `overlay3d.cpp` | 3D overlays drawn inside the game's world pass |
+| `screenshot.cpp` | Screenshots: back buffer in the `Present` hook, PNG through WIC in a worker thread |
+| `util.cpp` | Logging, exception-safe memory access, import table and vtable hooks, timing |
+| `d3d8min.h` | The Direct3D 8 declarations the menu needs, so no DirectX SDK is required |
+
+Comments in the code give the game addresses each feature relies on. Addresses are for version 1.32.20-R. Some comments name internal analysis reports (RE-1 to RE-12); their findings are being published in [hp2-research](https://github.com/lucylicious23/hp2-research).
+
+## Conventions
+
+- Game methods use `thiscall`. They are called through `__fastcall(self, edx, ...)` function pointers.
+- A patch checks the expected bytes at its address before it writes code, and logs the site as not installed otherwise.
+- Settings are read from and written to `scripts\HP2Menu.ini` in `features.cpp`.
+- Menu texts exist in German and English. `L("German", "English")` picks the language.

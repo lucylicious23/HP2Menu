@@ -1,0 +1,100 @@
+# Changelog
+
+HP2Menu has not had a public release yet. The versions below were development builds.
+
+## 0.34
+
+- Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks no longer run out in races with traffic and police. Up to 1,500 rain drops.
+- Wet grip is written in the simulation thread and recorded with the replay, so replays play back with the grip of the recording.
+
+## 0.33
+
+- Time of day: a clock in game time drives fog, light, sun and moon, with automatic headlights.
+- Thunderstorm with lightning; rain from the game's particle engine with streaks and drops on the lens; wet road with tyre spray, slightly lower grip and rain noise.
+- Gravity direction.
+- Freeze environment reflections; experimental sun glow.
+- Developer switches sorted by effect; all career events playable.
+- Chaos effects: storm, tilting gravity, cloudburst.
+- Fix: car shadows stretched across the map at a low sun.
+- Fix: "everything at maximum" did not bring backup and roadblocks.
+
+## 0.32
+
+- Automatic replay after the race, as on the PlayStation 2, optionally with the cinema camera.
+- Own cinema camera spots per track; parallel tracking shots keep their distance.
+- Camera view from the police helicopter.
+- Checkpoint teleport, formations, time stop, everything at maximum, remove cars from the track.
+
+## 0.31
+
+- Teleport with heading, restore profile backups.
+- Chaos: orbit, bounce, tyre bursts; chaos mode; victory fireworks.
+- Option to hide the controller notice at start; the cinema camera recognizes tunnels and rock.
+
+## 0.30
+
+- Replays up to 60 minutes instead of about 12.
+- Pursuit values that stay set; AI per car (park, speed, skill, attitude); automatic slow motion.
+
+## 0.29
+
+- Full controller support: driving through XInput, also when plugged in later.
+- Controller in the game's menus with Back and Continue.
+
+## 0.28
+
+- First controller support in the game's menus.
+
+## 0.27
+
+- Hidden "Quit To Replay" button in the pause menu.
+- 3D overlays: AI paths, road edges, police radii, car boxes.
+- Cut speech browser; the jukebox counts which lines the game picks.
+- Special characters shown correctly everywhere.
+
+## 0.26
+
+- Song length from the audio file; skip the intro at the main menu; menu reorganised.
+
+## 0.25
+
+- Audio and music: song display, track control, volume per channel, engine sound of another car, pitch, fix for engine layers cutting out, police radio mute, siren, acoustic zone.
+- Suspension: anti-roll bars, roll stiffness, dampers, centre of gravity; "Tight" preset; final drive.
+
+## 0.24
+
+- Physics and tuning editor: presets, engine, drive layout, instant shifting, tyres, steering, brakes, ghost mode, fix for the car loader bug.
+
+## 0.23
+
+- Draw distance, track light size, world particles, clear skid marks, traffic density and direction.
+
+## 0.22
+
+- Cinema camera with collision checks, focus on police and opponents, TV helicopter shots, scenery cuts.
+
+## 0.21
+
+- Cinema camera stays on the road; shot log; car detail level fix; message when a replay stops early; the autopilot uses the game's reset key.
+
+## 0.20
+
+- Cinema camera in a TV director style.
+
+## 0.19
+
+- Cinema camera and replays in the game's replay player.
+
+## 0.18
+
+- World and time: moods, fog, light and sun, visibility, particle effects, headlights, sky.
+
+## 0.1 to 0.17
+
+- In-game menu, overlay and settings.
+- Vehicle: boost, jump, repair, reset, stunts, tyres, teleport.
+- Garage with any car and paint job; cut emergency vehicles.
+- Profile: points, unlocks, saving.
+- Spectating other cars; police, AI and race controls.
+- Free camera, photo mode, screenshots, hidden HUD, letterbox, car cameras and camera paths.
+- Telemetry panel; autopilot.
