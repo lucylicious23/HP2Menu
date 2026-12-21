@@ -190,7 +190,7 @@ The plugin is written to `build\HP2Menu.asi`. `release.bat 0.34.1` also packs th
 
 ## How this was made
 
-One person made this project with heavy use of AI assistants: Anthropic's Claude for analysis, code and writing, and OpenAI Codex for large static analysis passes. Every feature marked *Tested* was tried in the running game. Bug reports and contributions are welcome.
+I developed this project with extensive help from AI assistants. Claude was used for reverse engineering, implementation and documentation, while OpenAI Codex handled large-scale static analysis. I directed the research, designed the features and tested them in-game. Every feature marked as *Tested* has been verified in the running game. Bug reports, corrections and contributions are welcome.
 
 ## Credits
 
