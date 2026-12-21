@@ -74,7 +74,7 @@ On an executable it does not recognize, the menu still opens, but every feature 
 | Jump | X | |
 | Autopilot on/off | F6 | RB + D-pad up |
 | Free camera on/off | F7 | RB + D-pad right |
-| Screenshot (PNG, without the menu) | F12 | RB + D-pad down |
+| Screenshot (PNG, without the menu; *Camera > Screenshot > Include the menu* adds it) | F12 | RB + D-pad down |
 | Camera positions | 1 to 5 to jump, Ctrl + 1 to 5 to save | |
 
 ### Free camera

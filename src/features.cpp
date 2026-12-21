@@ -41,6 +41,7 @@ struct Settings {
     int jumpVk = 'X';
     int freecamVk = VK_F7;
     int shotVk = VK_F12;
+    bool shotMenu = false;  // screenshots include the menu (for documentation)
     int apVk = VK_F6;
     int theme = 0;
     bool rightSide = false;
@@ -96,6 +97,7 @@ void LoadSettings() {
     S.jumpVk = I("JumpKey", 'X');
     S.freecamVk = I("FreecamKey", VK_F7);
     S.shotVk = I("ScreenshotKey", VK_F12);
+    S.shotMenu = I("ScreenshotWithMenu", 0) != 0;
     S.apVk = I("AutopilotKey", VK_F6);
     S.freeRoamAuto = I("FreeRoamAuto", 1) != 0;
     S.cutContent = I("CutContent", 0) & 7;
@@ -246,6 +248,7 @@ void SaveSettings() {
     W("JumpKey", S.jumpVk);
     W("FreecamKey", S.freecamVk);
     W("ScreenshotKey", S.shotVk);
+    W("ScreenshotWithMenu", S.shotMenu ? 1 : 0);
     W("AutopilotKey", S.apVk);
     W("FreeRoamAuto", S.freeRoamAuto ? 1 : 0);
     W("CutContent", S.cutContent);
@@ -3489,7 +3492,11 @@ void CameraPage(Menu& m) {
     if (m.Action(F(L("Screenshot aufnehmen (%s)", "Take screenshot (%s)"), KeyName(S.shotVk).c_str()).c_str(),
                  L("Speichert das nächste Bild als PNG in voller Auflösung - ohne dieses Menü und seine Meldungen. Das Spiel-HUD ist drauf, solange es nicht ausgeblendet ist. Pad: RB + Steuerkreuz runter.",
                    "Saves the next frame as a full-resolution PNG - without this menu and its messages. The game HUD is in it unless hidden. Pad: RB + D-pad down.")))
-        shot::Request();
+        shot::Request(S.shotMenu);
+    if (m.Toggle(L("Mit Menü", "Include the menu"), S.shotMenu,
+                 L("Der Screenshot zeigt auch dieses Menü, seine Meldungen und Anzeigen - für Bilder, die das Menü zeigen. Windows-Ausschnitte (Win+Umschalt+S) gehen im Vollbild nicht.",
+                   "The screenshot also shows this menu, its messages and panels - for pictures of the menu itself. Windows snips (Win+Shift+S) do not work in full screen.")))
+        SaveSettings();
     m.Info(L("Ordner", "Folder"), shot::Folder().c_str());
     if (m.Action(L("Ordner öffnen", "Open folder"), L("Öffnet den Screenshot-Ordner im Explorer (das Spiel geht dabei in den Hintergrund).", "Opens the screenshot folder in Explorer (the game goes to the background).")))
         shot::OpenFolder();
@@ -6155,7 +6162,7 @@ void OnFrame(IDirect3DDevice8* dev) {
     }
     bool open = g_menu.IsOpen();
     if (g_in.freecamPressed && game::Ok()) ToggleFreecam(g_menu);
-    if (g_in.screenshotPressed) shot::Request();
+    if (g_in.screenshotPressed) shot::Request(S.shotMenu);
     if (g_in.autopilotPressed && game::Ok()) {
         ap::cfg.on = !ap::cfg.on;
         if (ap::cfg.on) g_cruise = false;
@@ -6245,6 +6252,7 @@ void OnFrame(IDirect3DDevice8* dev) {
     g_menu.Frame(g_r, g_in, now, dt);
     g_menu.DrawToasts(g_r, now);
     g_r.EndFrame();
+    shot::OnFrameEnd(dev);  // screenshots with the menu: the frame is complete now
 }
 
 void OnLostDevice() {

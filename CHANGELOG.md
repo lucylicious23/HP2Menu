@@ -2,6 +2,10 @@
 
 HP2Menu has not had a public release yet. The versions below were development builds.
 
+## 0.34.1
+
+- Screenshots can include the menu (Camera > Screenshot > Include the menu). Windows snips do not work while the game runs in full screen.
+
 ## 0.34
 
 - Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks no longer run out in races with traffic and police. Up to 1,500 rain drops.

@@ -1,6 +1,6 @@
 # HP2Menu features
 
-Status of each area as of version 0.34:
+Status of each area as of version 0.34.1:
 
 - **Tested**: tried in the running game and works.
 - **Partly tested**: works in testing, with the open points listed.
@@ -93,6 +93,7 @@ Applies from the next race started from the main menu.
 | Camera view from the police helicopter | Untested |
 | Five saved camera positions | Tested |
 | Screenshot to PNG without the menu (Pictures\HP2Menu) | Tested |
+| Screenshot with the menu, for pictures of the menu itself | Untested |
 | Car cameras: preset shots attached to the car | Tested |
 | Camera paths from keyframes | Tested |
 | Cinema camera: TV-style roadside cameras that follow the car and cut to the next shot. Placement uses the game's jump-camera logic, a road corridor from the AI path and the game's collision queries. Six shot types, handheld shake, zoom gestures, focus on nearby police or opponents. | Partly tested. It can still clip into rock and tunnel ceilings, which have no collision. |
@@ -188,8 +189,8 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Wet road: tyre spray borrowed from the game's own unused "wet asphalt" surface, for all cars | Tested |
 | Wet road: slightly lower grip from the same surface (about 8 %, 11 % in a storm) | Untested |
 | Rain noise from the track's own water sounds (dam, waterfall, river, waves) | Untested |
-| Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks do not run out in busy races (up to 1,500 drops) | Untested |
-| Wet grip stays the same in replays | Untested |
+| Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks do not run out in busy races (up to 1,500 drops) | Tested |
+| Wet grip stays the same in replays | Partly tested. The replay applies the grip of the recording, but a replay with rain still stopped early; the cause is open. |
 
 ## Audio and music
 

@@ -16,6 +16,7 @@ const GUID kContainerPng = {0x1b7cfaf4, 0x713f, 0x473c, {0xbb, 0xcd, 0x61, 0x37,
 const GUID kFmt24bppBGR = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c}};
 
 volatile bool g_request = false;
+volatile bool g_withMenu = false;  // grab after the menu has drawn instead of before
 std::mutex g_mx;
 std::vector<std::pair<std::string, bool>> g_results;
 volatile LONG g_busy = 0;
@@ -241,10 +242,22 @@ bool GrabSafe(IDirect3DDevice8* dev, Job& j, const char*& how) {
 
 }  // namespace
 
-void Request() { g_request = true; }
+void Request(bool withMenu) {
+    g_withMenu = withMenu;
+    g_request = true;
+}
+
+static void Capture(IDirect3DDevice8* dev);
 
 void OnFrameStart(IDirect3DDevice8* dev) {
-    if (!g_request) return;
+    if (g_request && !g_withMenu) Capture(dev);
+}
+
+void OnFrameEnd(IDirect3DDevice8* dev) {
+    if (g_request && g_withMenu) Capture(dev);
+}
+
+static void Capture(IDirect3DDevice8* dev) {
     g_request = false;
     if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) {
         std::lock_guard<std::mutex> lk(g_mx);

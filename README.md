@@ -1,13 +1,29 @@
-# HP2Menu
+<p align="center">
+  <img src="docs/images/logo.png" alt="HP2Menu, the Hot Pursuit 2 mod menu" width="760">
+</p>
 
-An in-game mod menu for *Need for Speed: Hot Pursuit 2* on PC.
+<h3 align="center">An in-game mod menu for <i>Need for Speed: Hot Pursuit 2</i> on PC</h3>
 
-<!-- ![HP2Menu](docs/images/hero.jpg) -->
+<p align="center">
+  <a href="https://github.com/lucylicious23/HP2Menu/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2f81f7?style=for-the-badge" alt="Download the latest release"></a>
+  <img src="https://img.shields.io/badge/version-0.34.1-30363d?style=for-the-badge" alt="Version 0.34.1">
+  <img src="https://img.shields.io/badge/game-1.32.20--R-30363d?style=for-the-badge" alt="Game version 1.32.20-R">
+  <img src="https://img.shields.io/badge/license-MIT-30363d?style=for-the-badge" alt="MIT License">
+</p>
+
+<p align="center">
+  <a href="docs/INSTALL.md"><b>Installation</b></a> &nbsp;&middot;&nbsp;
+  <a href="docs/FEATURES.md"><b>All features</b></a> &nbsp;&middot;&nbsp;
+  <a href="ROADMAP.md"><b>Roadmap</b></a> &nbsp;&middot;&nbsp;
+  <a href="CHANGELOG.md"><b>Changelog</b></a> &nbsp;&middot;&nbsp;
+  <a href="https://github.com/lucylicious23/hp2-research"><b>Research</b></a>
+</p>
+
+<!-- <p align="center"><img src="docs/images/hero.jpg" alt="HP2Menu in a night pursuit" width="100%"></p> -->
 
 Drop one file into the game folder, press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera, replays like on the PlayStation 2, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. Everything is built from the game's own systems, and no game file is changed.
 
-**[Download](https://github.com/lucylicious23/HP2Menu/releases/latest)** · [Installation](docs/INSTALL.md) · [All features](docs/FEATURES.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
-
+> [!NOTE]
 > Unofficial fan project. Not affiliated with or endorsed by Electronic Arts. *Need for Speed* and *Hot Pursuit 2* are trademarks of Electronic Arts Inc. This repository contains no game files. You need your own copy of the game.
 
 ## Contents
@@ -25,16 +41,16 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 
 ## Highlights
 
-### Cameras and replays
+### <img src="docs/icons/camera.svg" width="24" height="24" alt=""> Cameras and replays
 
 <!-- ![Cinema camera](docs/images/cinema.jpg) -->
 
-- Free camera with zoom, roll and photo mode. Screenshots on F12 are saved without the menu.
+- Free camera with zoom, roll and photo mode. Screenshots on F12, with or without the menu.
 - A cinema camera that films the race like a TV broadcast: roadside cameras, crane shots, tracking shots and helicopter views, with cuts between them.
 - Watch a replay of the current race in the game's own replay player. The pause menu gets back its hidden "Quit To Replay" button, and replays can run automatically after each race, as on the PlayStation 2.
 - Car cameras, camera paths from keyframes, and spectating any car on the track.
 
-### Weather and time of day
+### <img src="docs/icons/weather.svg" width="24" height="24" alt=""> Weather and time of day
 
 <!-- ![Thunderstorm](docs/images/storm.jpg) -->
 
@@ -43,7 +59,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 - Wet roads with tyre spray and slightly less grip.
 - Moods such as haze, sunset, thick fog and night. The headlight glows, which the PC version switched off, work again.
 
-### Physics and tuning
+### <img src="docs/icons/tuning.svg" width="24" height="24" alt=""> Physics and tuning
 
 <!-- ![Physics and tuning](docs/images/tuning.jpg) -->
 
@@ -51,7 +67,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 - The game's own functions recalculate every value, and one button restores the original car.
 - A fix for a bug in the PC version that leaves the anti-roll bars at zero.
 
-### Police, AI and chaos
+### <img src="docs/icons/police.svg" width="24" height="24" alt=""> Police, AI and chaos
 
 <!-- ![3D overlays](docs/images/overlays.jpg) -->
 
@@ -60,7 +76,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 - Chaos mode, gravity in any direction, slow motion and bullet time.
 - 3D overlays show the AI's driving paths and the police arrest and threat radii.
 
-### Hidden and cut content
+### <img src="docs/icons/cut.svg" width="24" height="24" alt=""> Hidden and cut content
 
 <!-- ![Ambulance in traffic](docs/images/ambulance.jpg) -->
 
@@ -68,7 +84,7 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 - A browser for about 6,200 speech recordings that the game's speech index still lists, but whose audio the PC release does not contain.
 - The game's developer switches, sorted by what still works.
 
-### Controller
+### <img src="docs/icons/controller.svg" width="24" height="24" alt=""> Controller
 
 - Full Xbox controller support through XInput for driving, for the game's own menus and for the mod menu. Out of the box, the PC version hardly works with modern controllers.
 
@@ -82,7 +98,8 @@ Drop one file into the game folder, press **F8** in the game, and a menu opens w
 | [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG | Loads `.asi` plugins. Installed as `d3d8.dll`. |
 | [HP2WSFix](https://github.com/xan1242/hp2wsfix) by xan1242 (recommended) | Widescreen and resolution fix. Its release package already contains the ASI loader as `d3d8.dll`. HP2Menu was developed and tested with this setup. |
 
-When the game starts, HP2Menu checks the executable. If it does not recognize the build, every feature that changes the game stays off.
+> [!IMPORTANT]
+> HP2Menu works with one game version only: **1.32.20-R** (patch 242). When the game starts, HP2Menu checks the executable. If it does not recognize the build, every feature that changes the game stays off.
 
 ## Installation
 
@@ -110,11 +127,15 @@ All controls, including the free camera and driving, are listed in [docs/INSTALL
 
 ## Project status
 
-HP2Menu is at version 0.34 and has not been released yet. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md). Known problems:
+HP2Menu is at version 0.34.1 and has not been released yet. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
 
-- A replay ends early if the car no longer matches the recording, for example after teleporting or boosting during the race. The menu shows when and why the replay stopped. Replays recorded while driving with a controller can end near the start.
-- The cinema camera can still clip into rock and tunnel ceilings.
-- The log file `scripts\HP2Menu.log` is written in German.
+> [!WARNING]
+> Known problems:
+
+> - A replay ends early if the car no longer matches the recording, for example after teleporting or boosting during the race. Some replays also stop without any menu action; the cause is being investigated. The menu shows when and why a replay stopped.
+> - Replays recorded while driving with a controller can end near the start.
+> - The cinema camera can still clip into rock and tunnel ceilings.
+> - The log file `scripts\HP2Menu.log` is written in German.
 
 What comes next is in the [roadmap](ROADMAP.md).
 
