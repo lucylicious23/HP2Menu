@@ -86,7 +86,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 ![The unused ambulance driving in traffic](docs/images/ambulance.jpg)
 
-- An ambulance, a fire truck and a school bus. Their finished data ships with the game, but the game never uses it. HP2Menu puts them into traffic.
+- An ambulance, a fire truck and a school bus. Their models and data ship with the game, but the game never uses them. HP2Menu puts them into traffic.
 - A browser for about 6,200 speech recordings that the game's speech index still lists, but whose audio the PC release does not contain.
 - The game's developer switches, sorted by what still works.
 

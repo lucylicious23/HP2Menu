@@ -12,7 +12,7 @@ Version 0.34.1 is the first public release. The versions before it were developm
 ## 0.34
 
 - Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks no longer run out in races with traffic and police. Up to 1,500 rain drops.
-- Wet grip is written in the simulation thread and recorded with the replay, so replays play back with the grip of the recording.
+- Wet grip is written in the simulation step, right before a driving command is recorded, and stored with the replay, so replays play back with the grip of the recording.
 
 ## 0.33
 

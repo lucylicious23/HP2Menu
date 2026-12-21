@@ -1464,8 +1464,8 @@ bool ReadSurfaces() {
 
 bool HardSurface(int i) { return i != SURF_WET && g_surf[i].spray == 0 && g_surf[i].grip >= 0.85f; }
 
-// The grip is a physics value, and the simulation runs in its own thread: a change written from the render thread
-// would land in the middle of a step, at a different command each time. So the render thread only says what it wants
+// The grip is a physics value, and the number of simulation steps per frame varies: a change written per frame
+// would land at a different step and command each time. So the render thread only says what it wants
 // (g_gripWant); the simulation thread writes it right before a command is recorded (0x4A76D0 reads the input, then
 // Replay::Record), and the replay journal notes it with that command. A playback writes the noted value at the same
 // point (right before Replay::ReadDrivingCommand), so the replay drives on exactly the grip of the recording - whatever

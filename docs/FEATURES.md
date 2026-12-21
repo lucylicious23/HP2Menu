@@ -64,7 +64,7 @@ Applies from the next race started from the main menu.
 | Your car: any model from `cars.ini`, or random. Traffic cars are experimental. | Tested |
 | Paint jobs, including the police (`skincop`) and Hot Pursuit (`skinhp`) liveries | Tested |
 | Models for all cops and all opponents | Tested |
-| Cut content: ambulance, fire truck and school bus, whose finished data ships unused in the `Cars` folder. They drive in traffic and can be chosen as your car. Needs a game restart. | Tested. The cut cars float a bit above the road (unfinished model data). |
+| Cut content: ambulance, fire truck and school bus, whose models and data ship unused in the `Cars` folder. They drive in traffic and can be chosen as your car. Needs a game restart. | Tested. The cut cars float a bit above the road (unfinished model data). |
 
 ## Profile
 

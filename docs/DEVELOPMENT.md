@@ -18,10 +18,10 @@ Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `s
 | Drawing | Hook on `IDirect3DDevice8::Present`. Own renderer with a GDI font atlas, one draw call. |
 | Menu input | Keyboard through `GetAsyncKeyState` (the game uses DirectInput 7 non-exclusively), controller through XInput. |
 | Blocking game input | Hooks on `GetDeviceState`/`GetDeviceData` of the game's input devices and on the window procedure. |
-| Simulation tick | The call to `Sim::Step` at `0x4D0370` is redirected. Cheats run at 60 Hz in the simulation thread. |
+| Simulation tick | The call to `Sim::Step` at `0x4D0370` is redirected. Cheats run there, at 60 Hz. |
 | Safety | Every memory access is guarded by structured exception handling. Cars are recognized by their vtable. Code patches check the original bytes first and stay off if they differ. |
 
-The game runs its simulation in its own thread at a fixed 60 Hz, separate from the render thread. Drawing and the menu run in the render thread (`Present`). Cheats that act every tick, and values that replays depend on, such as wet grip, are written in the simulation thread, so a replay sees them at the same simulation step.
+The game simulates in fixed steps of 1/60 second. Every frame, it runs the steps that are due (at most 15), then draws the frame, all in the same thread. The menu draws in `Present`, once per frame. Because the number of steps per frame varies, a value written per frame lands at a different step each time. Cheats that act every tick, and values that replays depend on, such as wet grip, are therefore written in the simulation step, right before a driving command is recorded, so a replay sees them at the same step. In the source comments, "render thread" means the per-frame path and "simulation thread" the per-step path.
 
 ## Source files
 
