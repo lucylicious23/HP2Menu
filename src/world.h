@@ -125,31 +125,31 @@ struct StormCfg {
 // particle textures. The drops live in a box around the camera that is really drawn (also freecam / cinema camera),
 // stop on the ground below them and stay away where the ground says "covered" (tunnels). Drops on the lens are the
 // game's own screen splatters (0x41D470): a particle just behind the camera leaves one there.
-struct RainCfg {
+struct RainCfg {  // defaults = the look tuned in the test of 21.12. (v0.34.1)
     bool on = false;
     float amount = 1.0f;     // share of maxDrops (0.05..1)
-    int maxDrops = 600;      // own share of the particle pool (40..1500; the menu enlarges the game's 450 to 4096)
-    float radius = 9.0f;     // half width of the box around the camera, m (5..20); the box sits mostly in front
+    int maxDrops = 300;      // own share of the particle pool (40..1500; the menu enlarges the game's 450 to 4096)
+    float radius = 20.0f;    // half width of the box around the camera, m (5..20); the box sits mostly in front
     float speed = 11.0f;     // fall speed m/s
     float streak = 0.8f;     // streak length m standing still: we set where each streak starts (0 = the game's own: one frame)
     float motion = 1.0f;     // how much the camera's own movement draws the streaks out (1 = real: they rush at you when driving)
-    float size = 0.022f;     // drop width m
-    float opacity = 0.7f;    // 0.1..1
+    float size = 0.020f;     // drop width m
+    float opacity = 0.6f;    // 0.1..1
     float wind = 0.0f;       // m/s (a storm adds 3)
     float windDir = 90.0f;   // deg, where the wind blows to (0 = the track's +z)
     bool lens = true;        // drops on the camera
-    float lensRate = 1.5f;   // extra drops per second (driving through the rain adds its own)
-    float lensSize = 0.12f;  // screen units (2 = screen height)
+    float lensRate = 1.0f;   // extra drops per second (driving through the rain adds its own)
+    float lensSize = 0.14f;  // screen units (2 = screen height)
     bool grey = true;        // greyer, darker light and thicker fog with the rain
     int art = 3;             // particle.fsh texture "00nn" of the falling drops, -1 = the water emitter's own
-    int lensArt = -1;        // texture of the drops on the lens, -1 = the water emitter's own splatter (else "0003")
+    int lensArt = 3;         // texture of the drops on the lens, -1 = the water emitter's own splatter (else "0003")
     // wet road: the hard surfaces borrow from the game's own wet-road surface (kSurface_WetPaved) while it rains
     bool spray = true;       // water spray behind every wheel (the game's puddle spray)
     float sprayAmt = 0.6f;   // 1 = as strong as the game's own wet road; a storm adds 60 %
     float wetGrip = 0.15f;   // share of the wet road's lower grip (0 = none, 1 = all of it: half the grip); storm +50 %
     bool noise = true;       // rain noise: the track's own water loop (river / dam / waterfall / waves) at the camera
     int noiseSfx = -1;       // -1 = chosen per track, else a sample number of the track's sound points
-    float noiseVol = 0.6f;   // 0..1
+    float noiseVol = 0.45f;  // 0..1
     bool noiseWind = false;  // also the game's wind loop (tunnels / bridges)
     int noisePitch = 44;     // 16..100 (the game: 64 in tunnels, 44..84 gusting on bridges)
 };

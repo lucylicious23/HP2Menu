@@ -31,8 +31,8 @@ The menu is an `.asi` plugin and needs the Ultimate ASI Loader. There are two wa
 
 ## 3. Install HP2Menu
 
-1. Download `HP2Menu.zip` from the [latest release](https://github.com/lucylicious23/HP2Menu/releases/latest).
-2. Copy `HP2Menu.asi` into the `scripts` folder inside the game folder. Create the folder if it does not exist.
+1. Download `HP2Menu-<version>.zip` from the [latest release](https://github.com/lucylicious23/HP2Menu/releases/latest).
+2. Copy the `scripts` folder from the ZIP into the game folder, next to `NFSHP2.exe`. If the game already has a `scripts` folder, the files go into it.
 
 ```
 Need For Speed Hot Pursuit 2\
@@ -40,8 +40,11 @@ Need For Speed Hot Pursuit 2\
     d3d8.dll            (Ultimate ASI Loader)
     scripts\
         HP2Menu.asi
+        HP2Menu.ini     (settings, with the defaults as shipped)
         HP2WSFix.asi    (if you use the widescreen fix)
 ```
+
+**Updating:** copy only the new `HP2Menu.asi`. Your `HP2Menu.ini` keeps your settings.
 
 No extra runtime is needed. The plugin is built with the C runtime linked in.
 
@@ -112,7 +115,7 @@ In the game's own menus, the D-pad or left stick moves, **A** confirms, **B** go
 
 | File | Contents |
 |---|---|
-| `scripts\HP2Menu.ini` | Settings. Written when you change a setting, and every setting has a default. |
+| `scripts\HP2Menu.ini` | Settings. The ZIP contains it with the defaults and a short comment for each. The menu saves every change here. A setting missing from the file uses its default, so deleting the file resets everything. |
 | `scripts\HP2Menu.log` | Log of the last session. Currently written in German. |
 | `scripts\HP2Menu_speech.tsv` | Which speech recordings the game has played, for the speech jukebox. |
 | `scripts\HP2Menu_cinema.csv` | One line per cinema camera shot, for tuning the camera. |

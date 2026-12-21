@@ -186,7 +186,7 @@ You need Visual Studio 2022 with *Desktop development with C++*. Visual Studio 2
 build.bat
 ```
 
-The plugin is written to `build\HP2Menu.asi`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The plugin is written to `build\HP2Menu.asi`. `release.bat 0.34.1` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## How this was made
 

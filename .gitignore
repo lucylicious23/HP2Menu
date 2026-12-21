@@ -17,8 +17,12 @@ build/
 *.mad
 *.o
 
-# Files the menu writes at runtime
+# Release packages (release.bat)
+release/
+
+# Files the menu writes at runtime (dist\HP2Menu.ini is the shipped default)
 HP2Menu.ini
+!dist/HP2Menu.ini
 HP2Menu.log
 HP2Menu_*.csv
 HP2Menu_*.tsv

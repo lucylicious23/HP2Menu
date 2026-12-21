@@ -6,6 +6,8 @@ HP2Menu has not had a public release yet. The versions below were development bu
 
 - Screenshots can include the menu (Camera > Screenshot > Include the menu). Windows snips do not work while the game runs in full screen.
 - The menu footer shows the right version again (it still said 0.33).
+- The default rain is the look tuned in testing: a wider area around the camera, finer and lighter drops, larger drops on the lens and quieter rain noise.
+- Release package with a commented default `HP2Menu.ini` (`release.bat`).
 
 ## 0.34
 
