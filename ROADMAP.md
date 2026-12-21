@@ -45,7 +45,7 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 | Testing everything marked *Untested* in the feature list | Before the first release |
 | Cinema camera | Works, but can clip into rock and tunnel ceilings, which have no collision in the game data. |
 | Replays recorded with a controller | Can stop near the start because the playback no longer matches the recording. |
-| Wet road | Tyre spray works. Grip and rain noise still need testing. |
+| Wet road | Tyre spray and the lower grip work, but the grip effect is weak. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
 | Drive on two wheels | The car tips, but cannot really be driven. |
 | Free roam on sprint tracks | Opponents keep driving against you after the finish line. |
 | Traffic density | Has little visible effect, because the game only uses a small traffic pool. |
