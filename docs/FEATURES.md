@@ -32,7 +32,7 @@ HP2Menu builds on the game's own systems. Effects, sounds, cars and camera place
 | Feature | Status |
 |---|---|
 | Boost in the driving direction, jump | Tested |
-| Repair, indestructible, wreck, through the game's damage function | Tested. Whether dented parts bend back visually is not checked. |
+| Repair, indestructible, wreck, through the game's damage function | Tested |
 | Back onto the road, instant stop, launch | Tested |
 | Stunts: flip upright, turn around, pirouette | Tested |
 | Stunts: drive on two wheels | Partly tested. The car tips onto two wheels but is hard to drive. |
@@ -53,7 +53,7 @@ Each car's full physics specification is snapshotted. Every slider is a factor o
 | Steering and suspension: steering speed, speed-sensitive steering, yaw inertia, anti-roll bars, roll stiffness, dampers, centre of gravity | Tested |
 | Brakes: brake force, ABS, handbrake | Tested |
 | Body: weight, downforce, no drag, no speed limit, ghost mode (no collisions with other cars) | Tested |
-| Fix for a bug in the PC car loader that writes the anti-roll bar values over the anti-dive and anti-squat fields | Partly tested. The effect is noticeable; a fine test with a controller is pending. |
+| Fix for a bug in the PC car loader that writes the anti-roll bar values over the anti-dive and anti-squat fields | Tested |
 
 ## Garage and cut content
 
@@ -62,9 +62,9 @@ Applies from the next race started from the main menu.
 | Feature | Status |
 |---|---|
 | Your car: any model from `cars.ini`, or random. Traffic cars are experimental. | Tested |
-| Paint jobs, including the police (`skincop`) and Hot Pursuit (`skinhp`) liveries | Tested. Whether the police light bar appears with the police livery is not checked. |
+| Paint jobs, including the police (`skincop`) and Hot Pursuit (`skinhp`) liveries | Tested |
 | Models for all cops and all opponents | Tested |
-| Cut content: ambulance, fire truck and school bus, whose finished data ships unused in the `Cars` folder. They drive in traffic and can be chosen as your car. Needs a game restart. | Tested. The ambulance floats about 3 m above the road (unfinished model data). |
+| Cut content: ambulance, fire truck and school bus, whose finished data ships unused in the `Cars` folder. They drive in traffic and can be chosen as your car. Needs a game restart. | Tested. The cut cars float a bit above the road (unfinished model data). |
 
 ## Profile
 
@@ -121,11 +121,11 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Cops, opponents and traffic as groups: launch, stop, hold in place, wreck, put behind you | Tested |
 | Force field around you (negative = magnet) | Tested |
 | Remove all traffic | Tested |
-| Formations: column, starting grid, row, arrow, circle | Untested |
+| Formations: column, starting grid, row, arrow, circle | Partly tested |
 | List of all cars with a page per car: spectate, teleport, repair, wreck, remove from the track | Tested |
 | AI per car: park, speed factor, skill, attitude | Untested |
 | Chaos: orbit | Tested |
-| Chaos: bouncing cars, random tyre bursts | Untested |
+| Chaos: bouncing cars, random tyre bursts | Tested |
 
 ## Police
 
@@ -134,7 +134,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Arrests: normal, bar fills without an arrest, or impossible | Tested |
 | Spike strips and helicopter barrels off | Partly tested |
 | Start a pursuit, call backup, roadblock or helicopter | Tested |
-| Everything at maximum: all cops, roadblocks and the helicopter at once | Partly tested. Backup and roadblocks did not come in the first test; the fix is untested. |
+| Everything at maximum: all cops, roadblocks and the helicopter at once | Tested |
 | Freeze cops, endless pursuit, fixed pursuit level, cops always win, escape or get arrested instantly | Tested |
 | Police parameters from `racetune` live | Tested |
 | Pursuit values that stay set: waiting radar cops, backup, helicopter, escape times, grace period, radar range | Untested |
@@ -148,7 +148,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Laps, difficulty live, instant loss, free roam | Tested |
 | Opponent AI: stop, rubber banding off, speed | Tested |
 | Track info: laps, track type, current section | Tested |
-| Victory fireworks from the game's particle effects | Partly tested. Triggers correctly; the look is not judged yet. |
+| Victory fireworks from the game's particle effects | Partly tested. Triggers correctly; the look is not fully there yet. |
 | Chaos mode: a random effect every N seconds, effects selectable one by one | Tested |
 | Time stop: everything freezes except your car | Untested |
 | Automatic slow motion on crashes and jumps | Untested |
@@ -161,9 +161,9 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Fog: on/off (also at low graphics quality), density, sky fog, colour | Tested |
 | Light and sun: ambient and sun light, sun direction and height. Car lighting and shadows follow; the track keeps its baked lighting. | Tested |
 | Visibility: invisible cars, particles, skid marks (show, clear), shadows, sky off with background colour | Tested |
-| Track lights on/off and their size | Untested. The test track has no track lights. |
+| Track lights on/off and their size | Untested |
 | Draw distance | Partly tested. No visible effect so far. |
-| World particle density, size, lifetime and range | Untested |
+| World particle density, size, lifetime and range | Tested |
 | Traffic density and direction, redistribute traffic | Tested. Density has little visible effect because the traffic pool is small. |
 | Car detail level at distance (2x, 4x or always full) | Tested |
 | The game's 19 particle effects (sparks, fire, explosion, smoke bomb, glass) on any car, once or continuous | Tested |
@@ -180,14 +180,14 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 
 | Feature | Status |
 |---|---|
-| Time of day: a clock in game time (one day = 1 to 120 minutes) drives fog and light from night through sunrise, noon and sunset. The sun moves from east to west, the moon at night, and car shadows turn with them. Headlights switch on automatically if you want. | Untested |
-| Car shadows at a low sun, which the original game draws across the map | Untested |
+| Time of day: a clock in game time (one day = 1 to 120 minutes) drives fog and light from night through sunrise, noon and sunset. The sun moves from east to west, the moon at night, and car shadows turn with them. Headlights switch on automatically if you want. | Tested |
+| Car shadows at a low sun, which the original game draws across the map | Tested |
 | Thunderstorm: grey sky, darkness, dense fog | Tested |
-| Lightning: a flash of light on the cars and bright fog, often with a second flash | Untested |
+| Lightning: a flash of light on the cars and bright fog, often with a second flash | Tested |
 | Rain from the game's own particle engine: drops in a box around the active camera, streaks that follow the camera motion, no rain in tunnels | Tested |
 | Drops on the lens, using the game's own screen-splatter effect, which no effect in the shipped data uses | Tested |
 | Wet road: tyre spray borrowed from the game's own unused "wet asphalt" surface, for all cars | Tested |
-| Wet road: slightly lower grip from the same surface (about 8 %, 11 % in a storm) | Untested |
+| Wet road: slightly lower grip from the same surface (about 8 %, 11 % in a storm) | Tested. The effect itself seems to be a little weak though. |
 | Rain noise from the track's own water sounds (dam, waterfall, river, waves) | Untested |
 | Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks do not run out in busy races (up to 1,500 drops) | Tested |
 | Wet grip stays the same in replays | Partly tested. The replay applies the grip of the recording, but a replay with rain still stopped early; the cause is open. |
@@ -202,7 +202,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Fix for engine layers that cut out at low volume | Tested |
 | Police radio mute, siren off or always on | Tested |
 | Speech jukebox: play any loaded speech recording | Tested |
-| Speech jukebox: count which recordings the game itself picks, play only the ones never heard | Untested |
+| Speech jukebox: count which recordings the game itself picks, play only the ones never heard | Tested |
 | Cut speech: browse about 1,400 speech banks whose audio is missing from the PC release (counts and estimated length) | Untested |
 | Acoustic zone under the car (tunnel detection) | Tested |
 
