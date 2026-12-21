@@ -96,7 +96,7 @@ Applies from the next race started from the main menu.
 | Screenshot with the menu, for pictures of the menu itself | Tested |
 | Car cameras: preset shots attached to the car | Tested |
 | Camera paths from keyframes | Tested |
-| Cinema camera: TV-style roadside cameras that follow the car and cut to the next shot. Placement uses the game's jump-camera logic, a road corridor from the AI path and the game's collision queries. Six shot types, handheld shake, zoom gestures, focus on nearby police or opponents. | Partly tested. It can still clip into rock and tunnel ceilings, which have no collision. |
+| Cinema camera: TV-style roadside cameras that follow the car and cut to the next shot. Placement uses the game's jump-camera logic, a road corridor from the AI path and the game's collision queries. Seven shot types (the scenery cutaway is off by default), handheld shake, zoom gestures, focus on nearby police or opponents. | Partly tested. It can still clip into rock and tunnel ceilings, which have no collision. |
 | Own camera spots per track for the cinema camera | Untested |
 | Hide the HUD, letterbox bars | Tested |
 | Spectate any active car | Tested |
@@ -203,7 +203,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Police radio mute, siren off or always on | Tested |
 | Speech jukebox: play any loaded speech recording | Tested |
 | Speech jukebox: count which recordings the game itself picks, play only the ones never heard | Tested |
-| Cut speech: browse about 1,400 speech banks whose audio is missing from the PC release (counts and estimated length) | Untested |
+| Cut speech: browse about 1,400 speech banks (about 6,200 recordings) whose audio is missing from the PC release (counts and estimated length) | Untested |
 | Acoustic zone under the car (tunnel detection) | Tested |
 
 ## Controller support

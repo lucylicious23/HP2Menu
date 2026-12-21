@@ -1,8 +1,8 @@
 # Changelog
 
-HP2Menu has not had a public release yet. The versions below were development builds.
+Version 0.34.1 is the first public release. The versions before it were development builds.
 
-## 0.34.1
+## 0.34.1 (first public release)
 
 - Screenshots can include the menu (Camera > Screenshot > Include the menu). Windows snips do not work while the game runs in full screen.
 - The menu footer shows the right version again (it still said 0.33).

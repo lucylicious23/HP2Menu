@@ -42,7 +42,6 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 
 | Item | State |
 |---|---|
-| Testing everything marked *Untested* in the feature list | Before the first release |
 | Cinema camera | Works, but can clip into rock and tunnel ceilings, which have no collision in the game data. |
 | Replays recorded with a controller | Can stop near the start because the playback no longer matches the recording. |
 | Wet road | Tyre spray and the lower grip work, but the grip effect is weak. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |

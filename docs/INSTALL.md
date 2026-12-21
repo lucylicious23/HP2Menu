@@ -132,7 +132,7 @@ Check that `d3d8.dll` is in the game folder and `HP2Menu.asi` is in `scripts`. I
 Open `scripts\HP2Menu.log`. The first lines contain an `exe check` line. `UNBEKANNT` means the executable is not version 1.32.20-R, and the menu has switched all features off. Use patch 242.
 
 **A replay stops early.**
-A replay plays back the recorded inputs, and the car has to drive exactly as in the recording. Teleporting, boosting or changing the physics during the race breaks this. The menu shows when the replay stopped and which menu action came before it.
+A replay plays back the recorded inputs, and the car has to drive exactly as in the recording. Teleporting, boosting or changing the physics during the race breaks this. Some replays also stop without any menu action; the cause is being investigated. The menu shows when the replay stopped and which menu action came before it.
 
 **The game crashes.**
 Remove `HP2Menu.asi` and check whether the crash still happens. If it only happens with the menu, open an issue and attach `scripts\HP2Menu.log`.

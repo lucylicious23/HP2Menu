@@ -8,6 +8,8 @@ Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`
 
 Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
 
+`release.bat 0.34.1` builds the plugin and packs `release\HP2Menu-0.34.1.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+
 ## How it hooks into the game
 
 | Part | How |

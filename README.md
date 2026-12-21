@@ -71,7 +71,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 - Engine, gearbox, drive layout, tyres, steering, suspension and brakes, with presets from Balanced to Drift.
 - The game's own functions recalculate every value, and one button restores the original car.
-- A fix for a bug in the PC version that leaves the anti-roll bars at zero.
+- A fix for a bug in the PC car loader that writes the anti-roll bar values into the anti-dive and anti-squat fields, so the anti-roll bars stay at zero.
 
 ### <img src="docs/icons/police.svg" width="24" height="24" alt=""> Police, AI and chaos
 
@@ -156,17 +156,17 @@ Step-by-step instructions and troubleshooting are in [docs/INSTALL.md](docs/INST
 | Back | Backspace or Num 0 | B |
 | Free camera on/off | F7 | RB + D-pad right |
 | Autopilot on/off | F6 | RB + D-pad up |
-| Screenshot (PNG, without the menu) | F12 | RB + D-pad down |
+| Screenshot (PNG, with or without the menu) | F12 | RB + D-pad down |
 
 All controls, including the free camera and driving, are listed in [docs/INSTALL.md](docs/INSTALL.md#controls).
 
 ## Project status
 
-HP2Menu is at version 0.34.1 and has not been released yet. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
+Version 0.34.1 is the first public release. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
 
 > [!WARNING]
 > Known problems:
-
+>
 > - A replay ends early if the car no longer matches the recording, for example after teleporting or boosting during the race. Some replays also stop without any menu action; the cause is being investigated. The menu shows when and why a replay stopped.
 > - Replays recorded while driving with a controller can end near the start.
 > - The cinema camera can still clip into rock and tunnel ceilings.

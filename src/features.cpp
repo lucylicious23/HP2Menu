@@ -3945,8 +3945,9 @@ void GaragePage(Menu& m) {
     }
 }
 
-// AI racers pick a paint with FUN_00430650, which does rand() % skinCount: a model without [skinNN]
-// (the Ford Crown Victoria, a cop-only car) crashes with a division by zero.
+// AI racers pick a paint with VehicleInfoManager::SelectRacerSkin 0x430650. For a model without racer paint
+// (the Ford Crown Victoria, a cop-only car) it finds no entry and returns a random paint of another car; such an
+// opponent crashes the game.
 bool RacerSafe(int model) { return !SkinNames(model).empty(); }
 
 int PickModel(int choice, int sportsOnly, bool racer = false) {
