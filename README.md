@@ -140,7 +140,7 @@ All pictures were taken in the game with HP2Menu (F12). The game itself runs in 
 
 1. Install the game, patch 242 and an executable that runs without the disc.
 2. Install HP2WSFix, or only the Ultimate ASI Loader as `d3d8.dll` in the game folder.
-3. Copy `HP2Menu.asi` from the [latest release](https://github.com/lucylicious23/HP2Menu/releases/latest) into the game's `scripts` folder.
+3. Download the ZIP from the [latest release](https://github.com/lucylicious23/HP2Menu/releases/latest) and copy its `scripts` folder into the game folder. It holds `HP2Menu.asi` and `HP2Menu.ini` with the default settings.
 4. Start the game and press **F8**, or **RB + D-pad left** on a controller.
 
 Step-by-step instructions and troubleshooting are in [docs/INSTALL.md](docs/INSTALL.md).
