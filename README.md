@@ -21,7 +21,7 @@
 
 ![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/hero.jpg)
 
-With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera, replays like on the PlayStation 2, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. Everything is built from the game's own systems, and no game file is changed.
+With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera, replays like on the PlayStation 2, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
 
 > [!NOTE]
 > Unofficial fan project. Not affiliated with or endorsed by Electronic Arts. *Need for Speed* and *Hot Pursuit 2* are trademarks of Electronic Arts Inc. This repository contains no game files. You need your own copy of the game.
