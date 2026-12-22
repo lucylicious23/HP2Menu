@@ -15,7 +15,7 @@ What HP2Menu can do today, what is being worked on, and what is planned. The com
 
 ## Goals
 
-- **Use the game's own systems.** Every feature uses code, data or effects that are already in the game, active or dormant, or combines them. Night is fog, light and headlights together; rain is the particle engine plus the wet asphalt surface. Features that would need new graphics, particles or shaders are out of scope.
+- **Use the game's own systems.** Every feature uses code, data or effects that are already in the game, active or dormant, or combines them. Night is fog, light and headlights together; rain is the particle engine plus the wet asphalt surface; snow recolours the track's own textures. Features that would need new graphics, particles or shaders are out of scope.
 - **Change things live.** As much as possible should work during a race, without a restart.
 - **Bring the PC version closer to the PlayStation 2 version.** EA Seattle made the PC version and EA Black Box made the PS2 version. The engine can do things that the PC version never used or showed: headlight glows, cut vehicles, a replay button in the pause menu. Its replays also lack the camera work of the PS2 version.
 - **Fix real bugs of the original**, such as the car loader writing the anti-roll bar values over anti-dive and anti-squat.
@@ -29,11 +29,11 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 - **Garage:** any car and paint job for you, the police and opponents; cut emergency vehicles.
 - **Profile:** points, unlocks, backups, all career events playable.
 - **Teleport:** waypoints, checkpoint, coordinates, race leader, nearest cop, long-distance track loading.
-- **Camera:** free camera, cinema camera, car cameras, camera paths, screenshots, spectating any car.
+- **Camera:** photo mode, free camera, cinema camera, car cameras, camera paths, screenshots, spectating any car.
 - **Replay:** cinema and free camera in replays, start a replay during a race, automatic replay after a race, hidden pause menu button, recordings up to 60 minutes.
-- **Other cars, police and race:** group and per-car control, formations, pursuit control, arrest options, instant win, chaos mode.
+- **Other cars, police and race:** group and per-car control, formations, pursuit control, police and helicopter in modes without police, arrest options, instant win, chaos mode.
 - **World and time:** moods, fog, light and sun, visibility, gravity, time scale, 3D debug overlays.
-- **Weather:** time of day, thunderstorm, lightning, rain, wet roads.
+- **Weather:** time of day, thunderstorm, lightning, rain, wet roads, snow.
 - **Audio:** music player, volume, engine sounds, police radio, speech jukebox, cut speech.
 - **Controller:** full XInput support for driving, for the game's menus and for the mod menu.
 - **Developer:** the game's developer switches, live diagnostics, telemetry panel.
@@ -45,6 +45,7 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 | Cinema camera | Works, but can clip into rock and tunnel ceilings, which have no collision in the game data. |
 | Replays recorded with a controller | Can stop near the start because the playback no longer matches the recording. |
 | Wet road | Tyre spray and the lower grip work, but the grip effect is weak. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
+| Snow, photo mode, police in Free Run | New in 0.35. Built, but not tried in the game yet. |
 | Drive on two wheels | The car tips, but cannot really be driven. |
 | Free roam on sprint tracks | Opponents keep driving against you after the finish line. |
 | Traffic density | Has little visible effect, because the game only uses a small traffic pool. |
@@ -96,7 +97,7 @@ Modes built from the features above, once their parts are ready:
 | Bus Racing | Buses only. |
 | One vs All | Every cop goes after you. |
 | Randomizer Race | Random cars, physics and events. |
-| Traffic Cruise | Drive without race rules. |
+| Traffic Cruise | Drive without race rules. Free roam and police in Free Run are the first parts of it. |
 | Cinematic Sandbox | Control cars and cameras freely. |
 | Time Attack | Own timing and records. |
 | Chaos Race | Chaos mode as a race. |
@@ -110,7 +111,6 @@ Possible or partly possible, but not yet clear enough to plan:
 - Changing the game mode in the middle of a race.
 - Drawing more track sections at once. Geometry that is already loaded can be drawn; streaming more than three sections is much harder.
 - The "Time of day" and "Weather" options left over in the multiplayer lobby menu.
-- Snow spray from the wheels. The surface tables know snow and ice.
 - More dramatic volcano effects (lava, geysers) through the world particle settings.
 - A separate time scale for the AI only.
 - Rewinding through the replay buffer. The game keeps no snapshots, so this would mean re-simulating from the start.

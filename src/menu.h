@@ -46,13 +46,14 @@ public:
     void Open(PageFn root);
     void Close();
     void Notify(const char* fmt, ...);
+    std::vector<std::string> Problems(Renderer& r) const;  // texts of the current page that had to be cut (tools/menu_preview)
     void NotifyLong(double seconds, const char* text);  // a toast that stays longer (e.g. why a replay stopped)
 
     // ---- settings ----
     float posX = 50.0f, posY = 60.0f;  // 1080p units from the top-left (or top-right) corner
     bool rightSide = false;
     int theme = 0;
-    int maxVisible = 11;
+    int maxVisible = 13;  // fewer when the menu is scaled up and the screen has no room for them
     bool foldSections = true;
 
 private:
@@ -74,11 +75,15 @@ private:
     void Navigate(int dir);
     void Draw(Renderer& r, double now, float dt);
     std::vector<std::string> Wrap(Renderer& r, FontId f, const std::string& text, float width);
+    // Room for one row: label on the left, value on the right. Shrinks both a little, then cuts with "...".
+    struct RowText { std::string label, value; float size; bool cut; };
+    RowText FitRow(Renderer& r, const Item& it, bool sel) const;
+    float RowSideWidth(const Item& it, bool sel, float s) const;  // arrows, check box, spacing
 
     std::vector<Item> items_;
     std::vector<Level> stack_;
     std::vector<Toast> toasts_;
-    std::string title_;
+    std::string title_, parentTitle_;  // parent: the page a folded section belongs to
     const MenuInput* in_ = nullptr;
     PageFn pendingPush_ = nullptr;
     // section folding, per build pass

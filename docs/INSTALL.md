@@ -76,11 +76,11 @@ On an executable it does not recognize, the menu still opens, but every feature 
 | Bullet time | Hold Q | |
 | Jump | X | |
 | Autopilot on/off | F6 | RB + D-pad up |
-| Free camera on/off | F7 | RB + D-pad right |
-| Screenshot (PNG, without the menu; *Camera > Screenshot > Include the menu* adds it) | F12 | RB + D-pad down |
+| Photo mode on/off (free camera, HUD off, cinema bars, time stopped; *Camera & Photo > Photo settings* can set the key to the plain free camera) | F7 | RB + D-pad right |
+| Screenshot (PNG, without the menu; *Camera & Photo* has a switch that includes it) | F12 | RB + D-pad down |
 | Camera positions | 1 to 5 to jump, Ctrl + 1 to 5 to save | |
 
-### Free camera
+### Free camera and photo mode
 
 | Action | Keyboard | Controller |
 |---|---|---|
@@ -92,6 +92,10 @@ On an executable it does not recognize, the menu still opens, but every feature 
 | Next / previous car camera | V / Shift + V | |
 | Attach to the car or detach | G | |
 | Camera path: add keyframe, delete the last one, play or stop | K, Delete, P | |
+| HUD on/off | H | X |
+| Cinema bars on/off | B | Y |
+| Stop or start time | T | B |
+| Take a picture | F12 | A |
 
 ### Driving with a controller
 

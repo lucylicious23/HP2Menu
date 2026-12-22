@@ -153,10 +153,39 @@ struct RainCfg {  // defaults = the look tuned in the test of 21.12. (v0.34.1)
     bool noiseWind = false;  // also the game's wind loop (tunnels / bridges)
     int noisePitch = 44;     // 16..100 (the game: 64 in tunnels, 44..84 gusting on bridges)
 };
+// Snow (v0.35). The flakes fall through the rain's engine as the game's round particles (streaks only when you drive fast).
+// What the developers left behind is used where it exists: the surface kSurface_SNOW (grip 0.10 / 0.08) and the particle
+// record emitter_snow, which is in particle.mpb but missing in the loader's list. The white ground is snowcover.cpp.
+struct SnowCfg {
+    bool on = false;
+    float amount = 0.7f;     // share of maxFlakes
+    int maxFlakes = 2000;    // 40..3000
+    float radius = 15.0f;    // half width of the box around the camera, m
+    float speed = 1.6f;      // fall speed m/s
+    float sway = 0.6f;       // how far the flakes drift about while falling, m/s
+    float size = 0.022f;     // half width of a flake, m (each one is a little different)
+    float opacity = 0.9f;
+    float wind = 1.0f;       // m/s (a storm adds 9: blizzard)
+    float windDir = 90.0f;
+    int art = 19;            // particle.fsh texture "00nn": 0019 is a white, frayed star
+    bool grey = true;        // bright grey sky, dimmer sun, thicker fog
+    bool ground = true;      // snow settles on the track
+    float cover = 1.0f;      // how white it gets
+    float road = 0.45f;      // share of that on the road
+    float trees = 0.8f;      // on trees and rock
+    float settle = 40.0f;    // seconds until everything is white (0 = at once); a race that starts in snow is white already
+    float slip = 0.30f;      // share of the snow surface's low grip (0 none .. 1 all of it: a tenth of the grip)
+    bool spray = true;       // snow behind the wheels
+    float sprayAmt = 0.8f;
+    bool noise = true;       // the game's wind loop, quietly
+};
 extern DayCfg day;
 extern StormCfg storm;
 extern RainCfg rain;
-struct RainState { int live, want, streaks, surfOk, loopSfx, pool, poolFree; float intensity, wet, noise, grip; bool covered, defOk, lodOk, lensOk, failed, noiseHooked; const char* loopTrack; };  // streaks: 0 checking, 1 ok, -1 off
+extern SnowCfg snow;
+struct SnowState { float cover; int textures, white, pending; const char* area; bool emitter, groundFailed; };
+SnowState SnowInfo();
+struct RainState { bool snow; int live, want, streaks, surfOk, loopSfx, pool, poolFree; float intensity, wet, noise, grip; bool covered, defOk, lodOk, lensOk, failed, noiseHooked; const char* loopTrack; };  // streaks: 0 checking, 1 ok, -1 off
 RainState RainInfo();
 extern float shadowMinSun;  // lowest sun elevation (deg) the projected car shadows are cast from (INI [World] ShadowMinSun)
 void Lightning();                   // one flash now (also without a storm)

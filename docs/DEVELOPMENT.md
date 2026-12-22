@@ -8,7 +8,17 @@ Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`
 
 Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
 
-`release.bat 0.34.1` builds the plugin and packs `release\HP2Menu-0.34.1.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+`release.bat 0.35` builds the plugin and packs `release\HP2Menu-0.35.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+
+### Checking the menu pages without the game
+
+`tools\menu_preview\build.bat` builds `build\menu_preview.exe`. It loads the game's executable as data only, walks through all menu pages, switches everything on, tries the values of every list and saves each page as a picture. It also lists every text that does not fit its row.
+
+```
+build\menu_preview.exe "C:\Games\Need For Speed Hot Pursuit 2\NFSHP2.exe" out en
+```
+
+The pages show no race data, and the panels drawn at the edge of the screen are not covered.
 
 ## How it hooks into the game
 
@@ -41,7 +51,8 @@ All in `src`.
 | `cinema.cpp` | Cinema camera: shot placement from the jump-camera logic, road corridor, line-of-sight checks with the game's collision, shot direction |
 | `replay.cpp` | Replay: start, control, status, reason for early stops, log of menu actions, wet grip journal |
 | `physics.cpp` | Physics editor: per-car snapshot, factors, recalculation through the game's functions, loader bug fix |
-| `world.cpp` | World look: fog, light, sun, visibility, particles, time of day, storm, rain, wet road |
+| `world.cpp` | World look: fog, light, sun, visibility, particles, time of day, storm, rain, wet road, snow |
+| `snowcover.cpp`, `snowcover_tables.h` | Snow cover: turns the track's own textures white in memory and restores them; the tables list which textures are ground, road, rock and trees |
 | `audio.cpp` | Music player, volume, engine sound, police radio, speech jukebox |
 | `overlay3d.cpp` | 3D overlays drawn inside the game's world pass |
 | `screenshot.cpp` | Screenshots: back buffer in the `Present` hook, PNG through WIC in a worker thread |

@@ -10,7 +10,7 @@ namespace game {
 // ---- image check -------------------------------------------------------------------------
 constexpr DWORD kExeTimeStamp = 0x3DDD5A2C;  // NFSHP2.exe PE header TimeDateStamp
 constexpr DWORD kExeImageSize = 0x460000;
-bool CheckExe();   // true if the running exe is the analysed build
+bool CheckExe(void* image = nullptr);  // true if the running exe (or the given image) is the analysed build
 bool Ok();         // result of CheckExe()
 
 // ---- globals -------------------------------------------------------------------------------
@@ -230,6 +230,15 @@ CopResult CallBackup();                    // one more cop, placed ~200 m behind
 CopResult DeployRoadblock(int formation);  // ahead of you, at a location the game picks
 CopResult ClearRoadblock();
 CopResult RequestHeli();
+// The helicopter belongs to the track, not to the police pool, and only needs a pursuit object that names its target.
+// Without a real pursuit it gets a stand-in of ours, so it also flies in races without police (Free Run).
+CopResult SummonHeli();
+bool HeliSummoned();                       // our stand-in keeps one in the air
+void SendHeliHome();
+// Police in modes that have none: the race setup (Race::CountParticipants 0x4FBD90) reads the option "cops" (H+0xF4),
+// and the Free Run screen always sets it to 0. 0 = as in the game, 1 = Free Run, 2 = also single races without police.
+void SetCopsEverywhere(int mode);
+void SetBustLimit(bool unlimited);         // too many busts normally end the race
 bool HeliPos(float out[3]);                // world position of a flying police helicopter (its body, like a car's)
 void RushHeli();                           // per tick: start an assigned helicopter without the delay
 CopResult StartPursuit(uintptr_t& copCar); // a free cop starts a chase on you; copCar = its car

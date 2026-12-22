@@ -4,6 +4,7 @@
 #include "util.h"
 #include "autopilot.h"
 #include "replay.h"
+#include "snowcover.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@ TrafficCfg traffic;
 DayCfg day;
 StormCfg storm;
 RainCfg rain;
+SnowCfg snow;
 float shadowMinSun = 15.0f;
 
 namespace {
@@ -861,6 +863,9 @@ float FlashEnv(double t) {
     return 0.0f;
 }
 
+bool g_snowKind = false;    // what falls is snow (kept while it fades out)
+float g_snowCover = 0.0f;   // how far the ground has turned white (0..1)
+
 void UpdateAtmos() {
     double now = util::Seconds();
     float rdt = (float)(now - g_lastAtmos);
@@ -930,9 +935,11 @@ void UpdateAtmos() {
 
     // 3. storm: fades in and out over ~3 s, greys and darkens everything, lightning at random; rain alone greys a bit less
     g_stormAmt = Clampf(g_stormAmt + (storm.on ? rdt : -rdt) / 3.0f, 0.0f, 1.0f);
-    bool rainWant = rain.on || (storm.on && storm.rain);
+    bool rainWant = rain.on || snow.on || (storm.on && storm.rain);
+    if (snow.on) g_snowKind = true;
+    else if (rainWant || (g_rainAmt <= 0.0f && g_snowCover <= 0.0f)) g_snowKind = false;
     g_rainAmt = Clampf(g_rainAmt + (rainWant ? rdt : -rdt) / 4.0f, 0.0f, 1.0f);
-    float rainGrey = rain.grey ? g_rainAmt * 0.55f : 0.0f;
+    float rainGrey = g_snowKind ? (snow.grey ? g_rainAmt * 0.7f : 0.0f) : rain.grey ? g_rainAmt * 0.55f : 0.0f;
     if (g_stormAmt > 0.0f || rainGrey > 0.0f) {
         float a = (std::max)(g_stormAmt * Clampf(storm.dark, 0.0f, 1.0f), rainGrey);
         if (!e.fogOn) {  // start from the track's fog
@@ -940,12 +947,17 @@ void UpdateAtmos() {
             e.r = (float)trgb[0], e.g = (float)trgb[1], e.b = (float)trgb[2], e.density = td, e.sky = tsky;
         }
         e.lightOn = true;
-        float grey = (e.r + e.g + e.b) / 3.0f * 0.45f + 30.0f;
+        float grey = (e.r + e.g + e.b) / 3.0f * 0.45f + 30.0f, dim = 0.55f, dimSun = 0.22f, dens = 0.9f;
+        if (g_snowKind) {  // snow clouds are bright: the light comes from everywhere, a storm takes it away again
+            float dark = g_stormAmt * Clampf(storm.dark, 0.0f, 1.0f);
+            grey = (e.r + e.g + e.b) / 3.0f * 0.6f + (night ? 14.0f : 84.0f) * (1.0f - 0.45f * dark);
+            dim = 0.92f - 0.25f * dark, dimSun = 0.4f - 0.18f * dark, dens = 0.9f + 0.7f * dark;
+        }
         e.r = Lerp(e.r, grey * 0.94f, a * 0.85f), e.g = Lerp(e.g, grey, a * 0.85f), e.b = Lerp(e.b, grey * 1.1f, a * 0.85f);
-        e.density = Lerp(e.density, (std::max)(e.density, 0.9f), a);
+        e.density = Lerp(e.density, (std::max)(e.density, dens), a);
         e.sky = Lerp(e.sky, (std::max)(e.sky, 0.12f), a);
         static const float kCool[3] = {0.82f, 0.9f, 1.0f};
-        for (int i = 0; i < 3; ++i) e.amb[i] *= Lerp(1.0f, 0.55f * kCool[i], a), e.sun[i] *= Lerp(1.0f, 0.22f, a);
+        for (int i = 0; i < 3; ++i) e.amb[i] *= Lerp(1.0f, dim * kCool[i], a), e.sun[i] *= Lerp(1.0f, dimSun, a);
         if (storm.on) {
             if (g_nextFlash <= 0.0) g_nextFlash = now + Rnd(0.3f, 1.0f) * storm.every;
             if (now >= g_nextFlash) {
@@ -995,7 +1007,7 @@ void UpdateAtmos() {
 // Every placement asks the ground below for its height and acoustic code: drops stop on the ground (and on bridges)
 // and stay away where it is covered (tunnels). Lens drops are the game's own screen splatters (DrawViewport 0x41D760):
 // a particle 0..2 m behind the camera inside the screen box leaves one with chance def+0x8C per frame.
-constexpr int RAIN_MAX = 1500, RAIN_LIFE = 24, RAIN_ID = 0x40;  // id > 0x13: no per-emitter splatter count; short life:
+constexpr int RAIN_MAX = 3000, RAIN_LIFE = 24, RAIN_ID = 0x40;  // id > 0x13: no per-emitter splatter count; short life:
                                                                 // when the pool is full the game's own effects win
 constexpr uintptr_t kArtTable = 0x6E1E08, kEmitterTable = 0x65D978;
 constexpr int POOL_STRIDE = 0x7C, ART_N = 32, ART_STRIDE = 0x10;
@@ -1054,13 +1066,16 @@ void BigPool() {
     util::Log("Partikel: Pool von %d auf %d Plätze vergrößert (%08X, %.0f KB, %d Stellen im Code)", GAME_POOL_N, BIG_POOL, (unsigned)nb,
               BIG_POOL * POOL_STRIDE / 1024.0, (int)(sizeof(kPoolImms) / sizeof(kPoolImms[0])));
 }
-constexpr int P_DEF = 0x00, P_LIFE = 0x04, P_POS = 0x0C, P_COL = 0x48, P_PREV = 0x58, P_SEEN = 0x70;  // P_PREV / P_SEEN: per view (0x0C / 1 byte)
+constexpr int P_DEF = 0x00, P_LIFE = 0x04, P_POS = 0x0C, P_SIZE = 0x24, P_GROW = 0x2C, P_SPIN = 0x30, P_COL = 0x48, P_PREV = 0x58, P_SEEN = 0x70;  // P_PREV / P_SEEN: per view (0x0C / 1 byte)
 constexpr int ZONE_COVERED = 4;
 alignas(16) uint8_t g_rainDef[DEF_STRIDE];
+alignas(16) uint8_t g_flakeDef[DEF_STRIDE];  // the same without streaks: the game draws it as a round picture (0x41DD60)
 const char kRainName[] = "emitter_rain";
 struct Drop { uintptr_t slot; float p[3], floorY, k, tip[3]; bool hidden, midAir, tipSet; };
 Drop g_drop[RAIN_MAX];
 int g_dropN = 0, g_rainWant = 0;
+bool g_fellSnow = false;  // what the particles in g_drop are
+RainCfg g_fall;           // the rain, or the snow in the rain's terms
 uint8_t g_mine[BIG_POOL];
 float g_rainClock = -1.0f, g_lensAcc = 0.0f;
 bool g_rainCovered = false, g_rainDefOk = false, g_rainLodOk = true, g_rainLensOk = false, g_lensEver = false, g_rainFailed = false;
@@ -1118,29 +1133,31 @@ bool BuildRainDef(uint32_t argb, uint32_t lensArgb) {
             if (m >= 0x6E1C00 && m < 0x6E1E00) smat = m;
             break;
         }
-    uintptr_t art = rain.art < 0 ? (water ? util::ReadOr<uintptr_t>(water + 0x6C, 0) : 0) : ArtEntry(rain.art);
+    uintptr_t art = g_fall.art < 0 ? (water ? util::ReadOr<uintptr_t>(water + 0x6C, 0) : 0) : ArtEntry(g_fall.art);
     if (!art || !util::ReadOr<uintptr_t>(art + 8, 0)) art = ArtEntry(3);
     if (!mat || !art) return false;
     uintptr_t lensArt = 0;
-    if (rain.lensArt < 0 && water && util::ReadOr<int>(water + 0x74, 0) > 0) lensArt = util::ReadOr<uintptr_t>(water + 0x90, 0);
-    if (!lensArt || !util::ReadOr<uintptr_t>(lensArt + 8, 0)) lensArt = ArtEntry(rain.lensArt < 0 ? 3 : rain.lensArt);
+    if (g_fall.lensArt < 0 && water && util::ReadOr<int>(water + 0x74, 0) > 0) lensArt = util::ReadOr<uintptr_t>(water + 0x90, 0);
+    if (!lensArt || !util::ReadOr<uintptr_t>(lensArt + 8, 0)) lensArt = ArtEntry(g_fall.lensArt < 0 ? 3 : g_fall.lensArt);
     uint8_t* d = g_rainDef;
     auto I = [d](int off, uint32_t v) { memcpy(d + off, &v, 4); };
     auto F = [d](int off, float v) { memcpy(d + off, &v, 4); };
     I(0x00, (uint32_t)(uintptr_t)kRainName);
     I(0x04, RAIN_ID), I(0x08, 1), I(0x0C, RAIN_LIFE);
     F(0x40, 1.0f);                                             // drag: none (the speeds stay 0)
-    F(0x48, Clampf(rain.size, 0.003f, 0.2f)), F(0x50, 0.35f);  // width, variance
+    F(0x48, Clampf(g_fall.size, 0.003f, 0.2f)), F(0x50, 0.35f);  // width, variance
     I(0x54, argb), I(0x58, argb);                              // start = end: the game leaves the colour alone
     I(0x60, (uint32_t)mat), F(0x64, 1.0f), F(0x68, 80.0f), I(0x6C, (uint32_t)art);
     // the splatter fields stay valid once set (the aging divides by +0x78); the lens switch is only the count
     if (lensArt && smat) {
-        I(0x78, 40), I(0x7C, (uint32_t)smat), F(0x80, Clampf(rain.lensSize, 0.02f, 0.4f)), F(0x84, 0.0f);
+        I(0x78, 40), I(0x7C, (uint32_t)smat), F(0x80, Clampf(g_fall.lensSize, 0.02f, 0.4f)), F(0x84, 0.0f);
         I(0x88, lensArgb), F(0x8C, 0.12f), I(0x90, (uint32_t)lensArt), I(0x94, 50);
         g_lensEver = true;
     }
     g_rainLensOk = g_lensEver && lensArt && smat;
-    I(0x74, rain.lens && g_rainLensOk ? 1 : 0);
+    I(0x74, g_fall.lens && g_rainLensOk ? 1 : 0);
+    memcpy(g_flakeDef, g_rainDef, sizeof(g_flakeDef));
+    memset(g_flakeDef + 0x64, 0, 4);
     if (!g_rainLogged) {
         g_rainLogged = true;
         char an[8] = {}, ln[8] = {};
@@ -1194,12 +1211,33 @@ void RainReset() {
     g_camHave = false, g_camT = 0.0;
 }
 
+// what falls right now: the rain's settings, or the snow's
+void SetFall() {
+    g_fall = rain;
+    if (!g_snowKind) return;
+    g_fall.maxDrops = snow.maxFlakes, g_fall.amount = snow.amount, g_fall.radius = snow.radius;
+    g_fall.speed = snow.speed, g_fall.size = snow.size, g_fall.opacity = snow.opacity, g_fall.art = snow.art;
+    g_fall.wind = snow.wind, g_fall.windDir = snow.windDir, g_fall.lens = false, g_fall.motion = 1.0f;
+    g_fall.streak = (std::max)(0.02f, snow.speed / 45.0f);  // a flake's streak: what it does in 1/45 s
+}
+
 void RainFrame(uintptr_t L) {
+    SetFall();
+    if (g_fellSnow != g_snowKind) {  // from rain to snow or back: the old ones go at once
+        for (int i = 0; i < g_dropN; ++i) {
+            uintptr_t s = g_drop[i].slot, own = *(uintptr_t*)(s + P_DEF);
+            if (own == (uintptr_t)g_rainDef || own == (uintptr_t)g_flakeDef) *(short*)(s + P_LIFE) = 0;
+        }
+        g_dropN = 0;
+        memset(g_mine, 0, sizeof(g_mine));
+        g_fellSnow = g_snowKind;
+    }
+    const bool flakes = g_snowKind;
     float simClock = util::ReadOr<float>(game::kSimClock, 0.0f);
     float sdt = g_rainClock >= 0.0f ? simClock - g_rainClock : 0.0f;
     g_rainClock = simClock;
     if (!(sdt > 0.0f && sdt < 0.25f)) sdt = 0.0f;
-    g_rainWant = (int)(Clampi(rain.maxDrops, 20, RAIN_MAX) * Clampf(rain.amount, 0.05f, 1.0f) * g_rainAmt + 0.5f);
+    g_rainWant = (int)(Clampi(g_fall.maxDrops, 20, RAIN_MAX) * Clampf(g_fall.amount, 0.05f, 1.0f) * g_rainAmt + 0.5f);
     if (g_rainWant == 0 && g_dropN == 0) {
         g_rainCovered = false, g_lensAcc = 0.0f;
         return;
@@ -1219,7 +1257,8 @@ void RainFrame(uintptr_t L) {
     float lift = 0.35f + 0.65f * std::sqrt(Clampf((fr + fg + fb) / 765.0f, 0.0f, 1.0f));
     // brighter than the fog behind them (test 21.12.: barely visible against the fog colour)
     float cr = Lerp(fr, 240.0f * lift, 0.85f), cg = Lerp(fg, 245.0f * lift, 0.85f), cb = Lerp(fb, 255.0f * lift, 0.85f);
-    float baseA = Clampf(rain.opacity, 0.05f, 1.0f) * 255.0f;
+    float baseA = Clampf(g_fall.opacity, 0.05f, 1.0f) * 255.0f;
+    if (flakes) cr = Lerp(fr, 255.0f, 0.55f + 0.4f * lift), cg = Lerp(fg, 255.0f, 0.55f + 0.4f * lift), cb = Lerp(fb, 255.0f, 0.58f + 0.4f * lift);
     uint32_t argb = Argb(baseA, cr, cg, cb);
     g_rainDefOk = BuildRainDef(argb, Argb(150.0f, Lerp(cr, 255.0f, 0.35f), Lerp(cg, 255.0f, 0.35f), Lerp(cb, 255.0f, 0.35f)));
     if (!g_rainDefOk) return;  // our drops die on their own (short life)
@@ -1261,7 +1300,7 @@ void RainFrame(uintptr_t L) {
         o[1] = t[0] * MU[0] + t[1] * MU[1] + t[2] * MU[2];
         o[2] = t[0] * MB[0] + t[1] * MB[1] + t[2] * MB[2];
     };
-    float streakLen = Clampf(rain.streak, 0.0f, 4.0f);
+    float streakLen = Clampf(g_fall.streak, 0.0f, 4.0f);
     bool longStreaks = camOk && streakLen > 0.01f && g_streakState >= 0;
     // camera speed (real time, smoothed): a streak is what the drop does relative to the camera over a short
     // "exposure" - standing still they fall straight, driving they rush at you (like the game's own one-frame streak,
@@ -1280,23 +1319,24 @@ void RainFrame(uintptr_t L) {
         }
         g_camHave = true;
     }
-    float motion = Clampf(rain.motion, 0.0f, 2.0f);
+    float motion = Clampf(g_fall.motion, 0.0f, 2.0f);
 
     // the box: mostly in front of the camera (what is behind is not seen), from the ground to a few metres above
-    float R = Clampf(rain.radius, 5.0f, 20.0f), top = C[1] + 6.0f, bottom = C[1] - 7.0f;
+    float R = Clampf(g_fall.radius, 5.0f, 20.0f), top = C[1] + 6.0f, bottom = C[1] - 7.0f;
     float fh[2] = {f[0], f[2]}, fhl = std::sqrt(fh[0] * fh[0] + fh[1] * fh[1]);
     float shift = fhl > 0.2f ? 0.55f * R : 0.0f;
     float B[3] = {C[0] + (fhl > 0.2f ? fh[0] / fhl * shift : 0.0f), 0.0f, C[2] + (fhl > 0.2f ? fh[1] / fhl * shift : 0.0f)};
-    float wind = Clampf(rain.wind, 0.0f, 40.0f) + (storm.on ? 3.0f * g_stormAmt : 0.0f), wa = rain.windDir * 0.01745329f;
-    float wx = std::sin(wa) * wind, wz = -std::cos(wa) * wind, fall = Clampf(rain.speed, 2.0f, 40.0f);
-    uintptr_t def = (uintptr_t)g_rainDef;
+    float wind = Clampf(g_fall.wind, 0.0f, 40.0f) + (storm.on ? (flakes ? 9.0f : 3.0f) * g_stormAmt : 0.0f), wa = g_fall.windDir * 0.01745329f;
+    float wx = std::sin(wa) * wind, wz = -std::cos(wa) * wind, fall = Clampf(g_fall.speed, flakes ? 0.3f : 2.0f, 40.0f);
+    uintptr_t def = (uintptr_t)g_rainDef, round = (uintptr_t)g_flakeDef;
     float vl = std::sqrt(wx * wx + fall * fall + wz * wz), vd[3] = {wx / vl, -fall / vl, wz / vl};  // fall direction
 
     for (int i = g_dropN - 1; i >= 0; --i) {
         Drop& d = g_drop[i];
         uintptr_t s = d.slot;
         int k = (int)((s - g_pool) / POOL_STRIDE);
-        if (*(uintptr_t*)(s + P_DEF) != def || *(short*)(s + P_LIFE) == 0) {  // the game took the slot
+        uintptr_t own = *(uintptr_t*)(s + P_DEF);
+        if ((own != def && own != round) || *(short*)(s + P_LIFE) == 0) {  // the game took the slot
             g_mine[k] = 0;
             g_drop[i] = g_drop[--g_dropN];
             continue;
@@ -1324,7 +1364,14 @@ void RainFrame(uintptr_t L) {
             }
         }
         d.tipSet = false;
-        d.p[0] += wx * sdt, d.p[1] -= fall * d.k * sdt, d.p[2] += wz * sdt;
+        float vx = wx, vy = fall * d.k, vz = wz, var = 1.0f;
+        if (flakes) {  // every flake has its own size, speed and way of drifting (from its slot, so it keeps them)
+            float q = (float)((k * 40503u) & 0xFFFF) / 65536.0f, ph = q * 6.2831853f;
+            var = 0.55f + 0.9f * q * q + 0.2f * (d.k - 1.0f);
+            vy *= 0.75f + 0.5f * q;
+            vx += snow.sway * std::sin(simClock * (1.1f + q) + ph), vz += snow.sway * std::cos(simClock * (0.9f + 0.7f * q) + ph * 1.7f);
+        }
+        d.p[0] += vx * sdt, d.p[1] -= vy * sdt, d.p[2] += vz * sdt;
         bool jump = false;
         for (int a = 0; a < 3; a += 2) {  // wrap around the box when the camera moves on
             float rel = d.p[a] - B[a];
@@ -1357,14 +1404,23 @@ void RainFrame(uintptr_t L) {
             sp[0] = d.p[0], sp[1] = d.p[1], sp[2] = d.p[2];
             float here[3];
             CamSpace(d.p, here);
-            if (longStreaks && here[2] > -0.6f) {
+            bool streak = longStreaks;
+            if (flakes) {  // a round flake; only when it flies past fast it smears into a short streak
+                float half = Clampf(g_fall.size, 0.003f, 0.2f) * var, rx = vx - g_camVel[0], ry = -vy - g_camVel[1], rz = vz - g_camVel[2];
+                streak = longStreaks && here[2] <= -0.6f && std::sqrt(rx * rx + ry * ry + rz * rz) * (streakLen / fall) > 5.0f * half;
+                *(uintptr_t*)(s + P_DEF) = streak ? def : round;
+                ((float*)(s + P_SIZE))[0] = ((float*)(s + P_SIZE))[1] = streak ? half * 0.7f : half;
+                *(float*)(s + P_GROW) = 0.0f;
+                *(float*)(s + P_SPIN) = d.k * 7.0f + simClock * (d.k - 1.0f) * 2.5f;
+            }
+            if (streak && here[2] > -0.6f) {
                 // at or behind the camera: no streak of ours - the game's draw then takes its "not drawn" path,
                 // where a drop 0..2 m behind the camera leaves a splatter on the lens
                 *(uint16_t*)(s + P_SEEN) = 0;
-            } else if (longStreaks) {
+            } else if (streak) {
                 // start = where the drop was, seen from the moving camera, one exposure ago (T = length / fall speed)
                 float T = streakLen / fall, w[3], len2 = 0.0f;
-                float rel[3] = {wx - g_camVel[0] * motion, -fall * d.k - g_camVel[1] * motion, wz - g_camVel[2] * motion};
+                float rel[3] = {vx - g_camVel[0] * motion, -vy - g_camVel[1] * motion, vz - g_camVel[2] * motion};
                 for (int a = 0; a < 3; ++a) w[a] = -rel[a] * T, len2 += w[a] * w[a];
                 float maxLen = (std::min)(6.0f, (std::max)(1.0f, streakLen * 5.0f));
                 if (len2 > maxLen * maxLen) {
@@ -1384,6 +1440,10 @@ void RainFrame(uintptr_t L) {
         float ex = std::fabs(d.p[0] - B[0]), ez = std::fabs(d.p[2] - B[2]);
         float fade = (1.0f - Smooth(0.72f * R, R, ex)) * (1.0f - Smooth(0.72f * R, R, ez)) * (1.0f - Smooth(top - 2.5f, top, d.p[1]));
         if (d.midAir) fade *= Smooth(bottom, bottom + 2.5f, d.p[1]);
+        if (flakes) {  // no big blobs right in front of the lens
+            float dx = d.p[0] - C[0], dy = d.p[1] - C[1], dz = d.p[2] - C[2];
+            fade *= Smooth(0.5f, 2.0f, std::sqrt(dx * dx + dy * dy + dz * dz));
+        }
         *(uint32_t*)(s + P_COL) = (argb & 0x00FFFFFFu) | ((uint32_t)(baseA * fade) << 24);
     }
 
@@ -1406,8 +1466,8 @@ void RainFrame(uintptr_t L) {
         }
     }
     // drops for the lens: right behind the camera, at the top of the screen box, so they fall through all of it
-    if (rain.lens && g_rainLensOk && !g_rainCovered && g_rainAmt > 0.0f && g_rainLodOk)
-        g_lensAcc += Clampf(rain.lensRate, 0.0f, 10.0f) * sdt * g_rainAmt;
+    if (g_fall.lens && g_rainLensOk && !g_rainCovered && g_rainAmt > 0.0f && g_rainLodOk)
+        g_lensAcc += Clampf(g_fall.lensRate, 0.0f, 10.0f) * sdt * g_rainAmt;
     else
         g_lensAcc = 0.0f;
     while (g_lensAcc >= 1.0f) {
@@ -1431,6 +1491,73 @@ void SafeRainFrame(uintptr_t L) {
     }
 }
 
+// ---- snow (v0.35) ----
+// particle.mpb has a finished record "emitter_snow", but the loader's list of names (0x65D978: name, id, material, splatter
+// material, up to a zero row) leaves it out. CarParticle::LoadDefinitions 0x41ED00 is the only code that uses the list, by
+// two immediates: it gets a copy with one more row before the first race. The record's picture is the mud one ("0007"), so
+// it gets the soft cloud and white here; how it flies stays as the developers left it.
+constexpr int SNOW_ID = 0x41, EMITTER_ROWS = 19;
+constexpr uintptr_t kListImmA = 0x41EDC7, kListImmB = 0x41EDD0;
+uint32_t g_emitterList[(EMITTER_ROWS + 2) * 4];
+const char kSnowName[] = "emitter_snow";
+bool g_snowListed = false, g_snowEmitterLogged = false;
+
+void InstallSnowEmitter() {
+    if (util::ReadOr<uint32_t>(kListImmA, 0) != kEmitterTable || util::ReadOr<uint32_t>(kListImmB, 0) != kEmitterTable) {
+        util::Log("Schnee: Partikel-Liste des Spiels unerwartet - ohne emitter_snow");
+        return;
+    }
+    memset(g_emitterList, 0, sizeof(g_emitterList));
+    memcpy(g_emitterList, (const void*)kEmitterTable, EMITTER_ROWS * 16);
+    uint32_t* last = g_emitterList + (EMITTER_ROWS - 1) * 4;
+    if (!last[0] || last[1] != EMITTER_ROWS || *(const uint32_t*)(kEmitterTable + EMITTER_ROWS * 16) != 0) {
+        util::Log("Schnee: Partikel-Liste hat nicht %d Zeilen - ohne emitter_snow", EMITTER_ROWS);
+        return;
+    }
+    uint32_t* r = last + 4;
+    r[0] = (uint32_t)(uintptr_t)kSnowName, r[1] = SNOW_ID, r[2] = g_emitterList[6 * 4 + 2], r[3] = g_emitterList[6 * 4 + 3];  // like the water
+    uint32_t at = (uint32_t)(uintptr_t)g_emitterList;
+    g_snowListed = game::WriteCode(kListImmA, &at, 4) && game::WriteCode(kListImmB, &at, 4);
+    util::Log("Schnee: emitter_snow %s", g_snowListed ? "in die Liste des Spiels eingetragen (ab der nächsten geladenen Strecke)" : "nicht eingetragen");
+}
+
+void SnowEmitterLook() {
+    uintptr_t d = FindEmitter(SNOW_ID);
+    if (!d) return;
+    if (!g_snowEmitterLogged) {
+        g_snowEmitterLogged = true;
+        util::Log("Schnee: emitter_snow geladen - %d Partikel, Leben %d, Größe %.2f (+%.2f), Farbe %08X", *(int*)(d + 8), *(int*)(d + 0xC), *(float*)(d + 0x48),
+                  *(float*)(d + 0x4C), *(unsigned*)(d + 0x54));
+    }
+    float l = g_eff.fogOn ? Clampf((g_eff.r + g_eff.g + g_eff.b) / 480.0f, 0.3f, 1.0f) : 1.0f;
+    *(uint32_t*)(d + 0x54) = Argb(170.0f, 235.0f * l, 242.0f * l, 255.0f * l);
+    *(uint32_t*)(d + 0x58) = Argb(0.0f, 235.0f * l, 242.0f * l, 255.0f * l);
+    *(float*)(d + 0x48) = 0.16f, *(float*)(d + 0x4C) = 0.45f;
+    uintptr_t art = ArtEntry(3);
+    if (art) *(uint32_t*)(d + 0x6C) = (uint32_t)art;
+}
+
+float g_coverClock = -1.0f;
+int g_coverFrames = 0;
+bool g_snowFailed = false;
+
+void SnowFrame(uintptr_t track, bool first) {
+    float now = util::ReadOr<float>(game::kSimClock, 0.0f), dt = g_coverClock >= 0.0f ? now - g_coverClock : 0.0f;
+    g_coverClock = now;
+    if (!(dt > 0.0f && dt < 0.25f)) dt = 0.0f;
+    if (first) g_coverFrames = 0, g_snowCover = snow.on && snow.ground ? 1.0f : 0.0f;
+    ++g_coverFrames;
+    if (snow.on && snow.ground) g_snowCover = snow.settle < 0.5f ? 1.0f : (std::min)(1.0f, g_snowCover + dt / snow.settle);
+    else g_snowCover = (std::max)(0.0f, g_snowCover - dt / 15.0f);
+    __try {
+        if (g_snowKind && !g_snowFailed) SnowEmitterLook();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_snowFailed = true;
+    }
+    float c = g_snowCover * Clampf(snow.cover, 0.0f, 1.0f), tr = Clampf(snow.trees, 0.0f, 1.0f);
+    snowcover::Frame(track, {c, c * Clampf(snow.road, 0.0f, 1.0f), c * tr, c * tr}, g_coverFrames < 240);
+}
+
 // ---- wet roads (v0.33) ----
 // The game has its own wet road: kSurface_WetPaved, entry 14 of the surface table 0x6943A8 (23 x 0x30; the same values
 // as water: grip 0.5 / 0.3, wheel spray = particle 7 from 2.24 m/s, full at +13.4 m/s). Car::UpdateWheelEffects
@@ -1440,9 +1567,9 @@ void SafeRainFrame(uintptr_t L) {
 // (weaker in rain, stronger in the storm) and a little of its lower grip. The table is static data: it is put back as
 // soon as the rain is gone or the race ends.
 constexpr uintptr_t kSurfaces = 0x6943A8;
-constexpr int SURF_N = 23, SURF_STRIDE = 0x30, SURF_WET = 14;
-constexpr int S_GRIP = 0x04, S_SLIDE = 0x08, S_SPRAY = 0x24, S_FROM = 0x28, S_RANGE = 0x2C;
-struct SurfSave { float grip, slide, from, range; int spray; };
+constexpr int SURF_N = 23, SURF_STRIDE = 0x30, SURF_WET = 14, SURF_WATER = 6, SURF_ICE = 8, SURF_SNOW = 9;
+constexpr int S_GRIP = 0x04, S_SLIDE = 0x08, S_SMOKE = 0x20, S_SPRAY = 0x24, S_FROM = 0x28, S_RANGE = 0x2C;
+struct SurfSave { float grip, slide, from, range; int spray, smoke; };  // smoke: the emitter while the wheel slides
 SurfSave g_surf[SURF_N];
 int g_surfState = 0;  // 0 not read, 1 read and fine, -1 the table is not what we expect
 bool g_surfTouched = false;
@@ -1452,7 +1579,7 @@ float g_noiseLevel = 0.0f, g_noisePitch = 52.0f;
 bool ReadSurfaces() {
     for (int i = 0; i < SURF_N; ++i) {
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
-        g_surf[i] = {*(float*)(e + S_GRIP), *(float*)(e + S_SLIDE), *(float*)(e + S_FROM), *(float*)(e + S_RANGE), *(int*)(e + S_SPRAY)};
+        g_surf[i] = {*(float*)(e + S_GRIP), *(float*)(e + S_SLIDE), *(float*)(e + S_FROM), *(float*)(e + S_RANGE), *(int*)(e + S_SPRAY), *(int*)(e + S_SMOKE)};
     }
     const SurfSave& w = g_surf[SURF_WET];
     bool ok = w.spray > 0 && w.spray < 32 && w.grip > 0.2f && w.grip < 1.0f && w.range > 1.0f && w.range < 100.0f && w.from >= 0.0f &&
@@ -1473,14 +1600,22 @@ bool HardSurface(int i) { return i != SURF_WET && g_surf[i].spray == 0 && g_surf
 volatile float g_gripWant = 0.0f, g_gripNow = 0.0f;  // wanted by the rain / in the table now (0 = dry)
 volatile DWORD g_lastCmdMs = 0;
 
-void WriteGrip(float gk) {  // the hard surfaces' grip and slide, part of the way to WetPaved
+// 0..1 = part of the way to WetPaved (rain), GRIP_SNOW + 0..1 = part of the way to the game's own snow surface. One number,
+// so the replay journal keeps both.
+constexpr float GRIP_SNOW = 10.0f;
+
+void WriteGrip(float gk) {
     if (g_surfState != 1) return;
-    const SurfSave& w = g_surf[SURF_WET];
+    bool snowy = gk >= GRIP_SNOW;
+    float k = Clampf(snowy ? gk - GRIP_SNOW : gk, 0.0f, 1.0f);
+    const SurfSave& to = g_surf[snowy ? SURF_SNOW : SURF_WET];
     for (int i = 0; i < SURF_N; ++i) {
-        if (!HardSurface(i)) continue;
+        const SurfSave& o = g_surf[i];
+        // rain: the hard surfaces; snow lies on everything but water and the two slippery ones themselves
+        bool mine = snowy ? i != SURF_WATER && i != SURF_ICE && i != SURF_SNOW : HardSurface(i);
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
-        *(float*)(e + S_GRIP) = Lerp(g_surf[i].grip, w.grip, gk);
-        *(float*)(e + S_SLIDE) = Lerp(g_surf[i].slide, w.slide, gk);
+        *(float*)(e + S_GRIP) = mine ? (std::min)(o.grip, Lerp(o.grip, to.grip, k)) : o.grip;
+        *(float*)(e + S_SLIDE) = mine ? (std::min)(o.slide, Lerp(o.slide, to.slide, k)) : o.slide;
     }
     g_gripNow = gk;
     if (gk > 0.0f) g_surfTouched = true;
@@ -1498,6 +1633,7 @@ void RestoreSurfaces() {
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
         *(float*)(e + S_GRIP) = g_surf[i].grip, *(float*)(e + S_SLIDE) = g_surf[i].slide;
         *(int*)(e + S_SPRAY) = g_surf[i].spray, *(float*)(e + S_FROM) = g_surf[i].from, *(float*)(e + S_RANGE) = g_surf[i].range;
+        *(int*)(e + S_SMOKE) = g_surf[i].smoke;
     }
     g_surfTouched = false;
     g_gripNow = 0.0f;
@@ -1511,19 +1647,28 @@ void WetFrame(bool inRace) {
     bool stormy = storm.on && storm.rain;
     // spray (only looks): follows the rain and dries in tunnels; grip (driving): follows the rain only, no tunnel
     // switch in the middle of a corner
-    float sprayT = inRace && rain.spray ? g_rainAmt * (g_rainCovered ? 0.0f : 1.0f) : 0.0f;
-    float gripT = inRace ? g_rainAmt : 0.0f;
+    // snow that lies on the ground counts even when none is falling any more
+    bool snowy = g_snowKind;
+    float amt = snowy ? (std::max)(g_rainAmt, g_snowCover) : g_rainAmt;
+    float sprayT = inRace && (snowy ? snow.spray : rain.spray) ? amt * (g_rainCovered ? 0.0f : 1.0f) : 0.0f;
+    float gripT = inRace ? amt : 0.0f;
     g_wetSpray += (sprayT - g_wetSpray) * (std::min)(1.0f, dt * 1.5f);
     g_wetGrip = gripT;
     if ((sprayT == 0.0f && g_wetSpray < 0.02f) || !inRace) g_wetSpray = 0.0f;  // outside a race the sim clock stands still
     // the rain noise: the game's own wind loop (sound slot 0, tunnels and bridges), quieter and lower
     float nl = inRace && rain.noise && !g_rainCovered ? Clampf(rain.noiseVol, 0.0f, 1.0f) * g_rainAmt : 0.0f;
     if (stormy) nl *= 1.0f + 0.35f * g_stormAmt * (0.5f + 0.5f * std::sin(now * 0.7f) * std::sin(now * 0.23f + 1.0f));
+    if (snowy) {  // snow makes no noise: only the wind, in gusts
+        float gust = 0.6f + 0.4f * std::sin(now * 0.31f) * std::sin(now * 0.83f + 2.0f);
+        nl = inRace && snow.noise && !g_rainCovered ? g_rainAmt * gust * (0.10f + 0.02f * Clampf(snow.wind, 0.0f, 15.0f) + 0.45f * g_stormAmt) : 0.0f;
+    }
     g_noiseLevel = Clampf(nl, 0.0f, 1.0f);
     g_noisePitch = (float)Clampi(rain.noisePitch, 16, 100) + (stormy ? 6.0f * g_stormAmt * std::sin(now * 0.9f) : 0.0f);
 
     // the grip in 1/32 steps of the fade, so a fade is a few dozen noted changes, not one per frame
-    float gWant = Clampf(rain.wetGrip, 0.0f, 0.6f) * (stormy ? 1.5f : 1.0f) * std::floor(g_wetGrip * 32.0f + 0.5f) / 32.0f;
+    float fade = std::floor(g_wetGrip * 32.0f + 0.5f) / 32.0f;
+    float gWant = Clampf(rain.wetGrip, 0.0f, 0.6f) * (stormy ? 1.5f : 1.0f) * fade;
+    if (snowy) gWant = Clampf(snow.slip, 0.0f, 1.0f) * fade > 0.0f ? GRIP_SNOW + Clampf(snow.slip, 0.0f, 1.0f) * fade : 0.0f;
     g_gripWant = gWant;
     bool played = replay::GripReplayed();  // a playback sets the grip of the recording
     bool cmds = !played && GetTickCount() - g_lastCmdMs < 400;  // the simulation takes it at its next command
@@ -1535,18 +1680,17 @@ void WetFrame(bool inRace) {
     if (g_surfState == 0) g_surfState = ReadSurfaces() ? 1 : -1;
     if (g_surfState < 0) return;
     if (!played && !cmds && gk != g_gripNow) WriteGrip(gk);
-    float k = Clampf(rain.sprayAmt, 0.0f, 2.0f) * (stormy ? 1.6f : 1.0f) * g_wetSpray;
+    float k = Clampf(snowy ? snow.sprayAmt : rain.sprayAmt, 0.0f, 2.0f) * (stormy && !snowy ? 1.6f : 1.0f) * g_wetSpray;
+    const SurfSave& w = g_surf[SURF_WET];
+    int powder = snowy && FindEmitter(SNOW_ID) ? SNOW_ID : 0;
     for (int i = 0; i < SURF_N; ++i) {
-        if (!HardSurface(i)) continue;
+        const SurfSave& o = g_surf[i];
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
-        const SurfSave& w = g_surf[SURF_WET];
-        if (k >= 0.05f) {
-            *(int*)(e + S_SPRAY) = w.spray;
-            *(float*)(e + S_FROM) = w.from / (std::min)(k, 1.0f);
-            *(float*)(e + S_RANGE) = w.range / k;
-        } else {
-            *(int*)(e + S_SPRAY) = g_surf[i].spray, *(float*)(e + S_FROM) = g_surf[i].from, *(float*)(e + S_RANGE) = g_surf[i].range;
-        }
+        bool mine = k >= 0.05f && (snowy ? i != SURF_WATER && i != SURF_WET : HardSurface(i));
+        *(int*)(e + S_SPRAY) = !mine ? o.spray : powder ? powder : w.spray;
+        *(float*)(e + S_FROM) = mine ? w.from / (std::min)(k, 1.0f) : o.from;
+        *(float*)(e + S_RANGE) = mine ? w.range / k : o.range;
+        *(int*)(e + S_SMOKE) = mine && powder ? powder : o.smoke;  // no tyre smoke on snow
     }
     g_surfTouched = true;
 }
@@ -1647,7 +1791,7 @@ int TrackLoopSfx() {
 }
 
 void RainLoop() {
-    if (g_noiseLevel <= 0.01f || g_loopFailed) return;
+    if (g_noiseLevel <= 0.01f || g_loopFailed || g_snowKind) return;
     __try {
         int sfx = TrackLoopSfx();
         if (sfx < 0) return;
@@ -1667,20 +1811,26 @@ void RainLoop() {
 void __cdecl PlayerSoundsHook() {
     ((void(__cdecl*)())kPlayerSounds)();
     RainLoop();
-    if (rain.noiseWind) RainNoise();
+    if (g_snowKind ? snow.noise : rain.noiseWind) RainNoise();
 }
 
 }  // namespace
 
 void Lightning() { g_flashAt = util::Seconds(); }
 
+SnowState SnowInfo() {
+    snowcover::State c = snowcover::Info();
+    return {g_snowCover, c.listed, c.white, c.pending, c.area, FindEmitter(SNOW_ID) != 0, c.failed};
+}
+
 RainState RainInfo() {
     RainState s;
+    s.snow = g_snowKind;
     s.live = g_dropN, s.want = g_rainWant, s.streaks = g_streakState, s.intensity = g_rainAmt;
     s.covered = g_rainCovered, s.defOk = g_rainDefOk, s.lodOk = g_rainLodOk, s.lensOk = g_rainLensOk, s.failed = g_rainFailed;
     s.wet = g_wetSpray, s.surfOk = g_surfState, s.noiseHooked = g_noiseHooked && !g_noiseFailed && !g_loopFailed, s.noise = g_noiseLevel;
     s.loopSfx = g_loopFor >= 0 || rain.noiseSfx >= 0 ? g_loopSfx : -2, s.loopTrack = g_loopTrack;
-    s.pool = g_poolN, s.poolFree = g_poolFree, s.grip = g_gripNow;
+    s.pool = g_poolN, s.poolFree = g_poolFree, s.grip = g_gripNow >= GRIP_SNOW ? g_gripNow - GRIP_SNOW : g_gripNow;
     return s;
 }
 
@@ -1700,6 +1850,7 @@ bool Install() {
     if (!game::PlayerCar()) BigPool();  // only while no race runs: the simulation thread walks the pool every tick
     else util::Log("Partikel: Rennen läuft schon - Pool bleibt bei %d", GAME_POOL_N);
     replay::SetGripSink(&ReplayGrip);
+    InstallSnowEmitter();
     if (InstallFog()) g_installed |= 1;
     if (PatchCall(kHeadCall, kGlowSet, (void*)&HeadlightHook, "Scheinwerfer")) g_installed |= 2;
     if (PatchCall(kCopCall, kGlowSet, (void*)&CopLightHook, "Blaulicht")) g_installed |= 4;
@@ -1743,13 +1894,17 @@ void OnFrame() {
             ApplyBackground(G, true);
             ApplyGlowSize(true);
             ApplyWorldParticles(L, true);
+            snowcover::Forget();        // the textures go with the track
+            g_snowCover = 0.0f;
             g_triedN = 0, g_glowN = 0;  // the car models are rebuilt for the next race
             g_wasInRace = false;
         }
         return;
     }
+    bool first = !g_wasInRace;
     g_wasInRace = true;
     UpdateAtmos();
+    SnowFrame(util::Ptr(G + 0x24), first);
     if (!(g_installed & 16) || !g_eff.lightOn) ApplyLight(W, g_eff.lightOn);  // without the render hook: once per frame
     ApplyLod(L, false);
     ApplyReflections(false);

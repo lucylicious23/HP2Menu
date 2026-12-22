@@ -7,8 +7,8 @@ namespace game {
 
 static bool g_ok = false;
 
-bool CheckExe() {
-    auto base = (uint8_t*)GetModuleHandleA(nullptr);
+bool CheckExe(void* image) {
+    auto base = image ? (uint8_t*)image : (uint8_t*)GetModuleHandleA(nullptr);
     auto dos = (IMAGE_DOS_HEADER*)base;
     auto nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
     g_ok = nt->FileHeader.TimeDateStamp == kExeTimeStamp && nt->OptionalHeader.SizeOfImage == kExeImageSize &&
@@ -1344,6 +1344,100 @@ void RushHeli() {
         if (!h) continue;  // not assigned yet
         if (!util::ReadOr<uint8_t>(h + HELI_ACTIVE, 1)) util::Write<int>(c + CH_HELITICK, util::ReadOr<int>(kSimTick, 0));
         else g_heliRush[i] = false;
+    }
+}
+
+namespace {
+constexpr uintptr_t kHeliActivate = 0x4B1860;      // void AIHelicopter::Activate(chase)          thiscall(heli) ret 4
+constexpr uintptr_t kChaseReleaseHeli = 0x4A8D00;  // void AIChase::ReleaseHelicopter()           thiscall(chase)
+constexpr int HELI_CHASE = 0x198, HELI_ENDTICK = 0x674;
+alignas(16) uint8_t g_standIn[0x100];  // stand-in pursuit: only +0x2C (target) and +0x30 (helicopter) are ever read
+typedef void(__fastcall* ThisVoid1Fn)(uintptr_t self, int, uintptr_t a);
+}  // namespace
+
+bool HeliSummoned() {
+    if (!g_ok || !PlayerCar()) return false;
+    for (int i = 0; i < HeliCount(); ++i) {
+        uintptr_t h = Heli(i);
+        if (h && util::ReadOr<uint8_t>(h + HELI_ACTIVE, 0) && util::Ptr(h + HELI_CHASE) == (uintptr_t)g_standIn) return true;
+    }
+    return false;
+}
+
+CopResult SummonHeli() {
+    uintptr_t me = PlayerRacer();
+    if (!g_ok || !me) return COP_NORACE;
+    if (HeliSummoned()) return COP_HAVEHELI;
+    uintptr_t h = 0;
+    for (int i = 0; i < HeliCount() && !h; ++i)
+        if (Heli(i) && !util::ReadOr<uint8_t>(Heli(i) + HELI_RESERVED, 1)) h = Heli(i);
+    if (!h) return COP_NOHELI;
+    memset(g_standIn, 0, sizeof(g_standIn));
+    *(uintptr_t*)(g_standIn + CH_TARGET) = me;
+    *(uintptr_t*)(g_standIn + CH_HELI) = h;
+    util::Write<uint8_t>(h + HELI_RESERVED, 1);
+    bool ok = true;
+    __try { ((ThisVoid1Fn)kHeliActivate)(h, 0, (uintptr_t)g_standIn); } __except (EXCEPTION_EXECUTE_HANDLER) { ok = false; }
+    util::Write<int>(h + HELI_ENDTICK, 0);  // no flight time limit: it stays until it is sent home
+    util::Log("Hubschrauber ohne Verfolgung: %08X -> %s", (unsigned)h, ok ? "fliegt" : "Ausnahme");
+    return ok ? COP_OK : COP_FAIL;
+}
+
+void SendHeliHome() {
+    if (!HeliSummoned()) return;
+    __try { ((ThisVoidFn)kChaseReleaseHeli)((uintptr_t)g_standIn, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { util::Log("Hubschrauber wegschicken: Ausnahme"); }
+    util::Log("Hubschrauber fliegt weg");
+}
+
+namespace {
+constexpr uintptr_t kCountParticipants = 0x4FBD90;
+constexpr uintptr_t kCountSlotFreeRun = 0x66447C, kCountSlotSingle = 0x664AB4;  // slot 7 of the two race classes
+constexpr int SET_MODE = 0x94, SET_AICOPS = 0xAC, SET_COPS = 0xF4, SET_MAXBUSTS = 0x8D8;
+int g_copsMode = 0, g_bustLimit = -1;
+
+uintptr_t RaceSetup() { return util::Ptr(util::Ptr(kGame) + 0x48); }
+
+void CountWithCops(uintptr_t race, bool wanted, const char* what) {
+    uintptr_t h = RaceSetup();
+    int mode = util::ReadOr<int>(h + SET_MODE, -1), was = util::ReadOr<int>(h + SET_COPS, -1);
+    bool add = wanted && was == 0 && (mode == 0 || mode == 1);  // quick race and single challenge, never career or network
+    if (add) util::Write<int>(h + SET_COPS, 1);
+    ((ThisVoidFn)kCountParticipants)(race, 0);
+    if (add) {
+        util::Write<int>(h + SET_COPS, was);  // only this count needs it; the next race starts from the player's own choice
+        util::Log("%s mit Polizei: %d Cops", what, util::ReadOr<int>(h + SET_AICOPS, 0));
+    }
+}
+void __fastcall CountFreeRun(uintptr_t race, int) { CountWithCops(race, g_copsMode >= 1, "Probefahrt"); }
+void __fastcall CountSingle(uintptr_t race, int) { CountWithCops(race, g_copsMode >= 2, "Einzelrennen"); }
+
+bool HookCountSlot(uintptr_t slot, void* fn) {
+    if (util::ReadOr<uintptr_t>(slot, 0) != kCountParticipants) return false;
+    uint32_t v = (uint32_t)(uintptr_t)fn;
+    return WriteCode(slot, &v, 4);
+}
+}  // namespace
+
+void SetCopsEverywhere(int mode) {
+    static bool tried = false;
+    g_copsMode = mode;
+    if (!g_ok || tried || mode == 0) return;
+    tried = true;
+    bool a = HookCountSlot(kCountSlotFreeRun, (void*)CountFreeRun), b = HookCountSlot(kCountSlotSingle, (void*)CountSingle);
+    util::Log("Polizei in Modi ohne Polizei: Probefahrt %s, Einzelrennen %s", a ? "bereit" : "nicht möglich", b ? "bereit" : "nicht möglich");
+}
+
+void SetBustLimit(bool unlimited) {
+    uintptr_t at = g_ok ? RaceSetup() : 0;
+    if (!at) return;
+    at += SET_MAXBUSTS;
+    int now = util::ReadOr<int>(at, -1);
+    if (unlimited && g_bustLimit < 0 && now >= 0 && now < 1000) {
+        g_bustLimit = now;
+        util::Write<int>(at, 9999);
+    } else if (!unlimited && g_bustLimit >= 0) {
+        if (now == 9999) util::Write<int>(at, g_bustLimit);
+        g_bustLimit = -1;
     }
 }
 

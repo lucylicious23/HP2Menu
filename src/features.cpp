@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,7 @@ struct Settings {
     bool overlaySpeed = false;
     bool kmh = true;
     bool freeRoamAuto = true;  // Free Roam switches itself on in the game's Free Run mode
+    int copsMode = 0;          // police where the game has none: 0 off, 1 Free Run, 2 also single races
     int cutContent = 0;        // game::CUT_* bits, applied at game start only
     bool telemetry = false;    // BeamNG-style panel bottom left
     bool foldSections = true;  // Menyoo style: sections of a page open as their own sub-menus
@@ -77,6 +79,9 @@ bool g_afterRaceCinema = true;  // the automatic replay after the race runs with
 // the game's own -opentree switch (flag 0x83A69C): the career event dialog 0x498240 then starts locked events too
 bool g_openTree = false;
 
+extern int g_f7Mode;  // freecam key and photo mode settings, defined with the freecam
+extern bool g_photoHud, g_photoBars, g_photoTime;
+
 // chaos mode settings (the mode itself is further down)
 bool g_chaos = false;
 float g_chaosEvery = 20.0f, g_chaosDur = 12.0f;  // s
@@ -96,10 +101,15 @@ void LoadSettings() {
     S.slowVk = I("BulletTimeKey", 'Q');
     S.jumpVk = I("JumpKey", 'X');
     S.freecamVk = I("FreecamKey", VK_F7);
+    g_f7Mode = I("FreecamKeyMode", 0) != 0 ? 1 : 0;
+    g_photoHud = I("PhotoHideHud", 1) != 0;
+    g_photoBars = I("PhotoBars", 1) != 0;
+    g_photoTime = I("PhotoFreeze", 1) != 0;
     S.shotVk = I("ScreenshotKey", VK_F12);
     S.shotMenu = I("ScreenshotWithMenu", 0) != 0;
     S.apVk = I("AutopilotKey", VK_F6);
     S.freeRoamAuto = I("FreeRoamAuto", 1) != 0;
+    S.copsMode = (std::min)((std::max)(I("CopsInOtherModes", 0), 0), 2);
     S.cutContent = I("CutContent", 0) & 7;
     S.telemetry = I("Telemetry", 0) != 0;
     S.foldSections = I("SectionsAsSubmenus", 1) != 0;
@@ -219,6 +229,27 @@ void LoadSettings() {
         r.noisePitch = RI("NoisePitch", r.noisePitch, 16, 100);
         world::storm.rain = RI("StormRain", 1, 0, 1) != 0;
     }
+    {  // the snow, the same way
+        auto WF = [](const char* k, float d, float lo, float hi) {
+            char def[32], b[32];
+            sprintf_s(def, "%.3f", d);
+            GetPrivateProfileStringA("Snow", k, def, b, sizeof(b), g_ini);
+            float v = (float)atof(b);
+            return std::isfinite(v) && v >= lo && v <= hi ? v : d;
+        };
+        auto WI = [](const char* k, int d, int lo, int hi) {
+            int v = (int)GetPrivateProfileIntA("Snow", k, d, g_ini);
+            return v >= lo && v <= hi ? v : d;
+        };
+        world::SnowCfg& s = world::snow;
+        s.amount = WF("Amount", s.amount, 0.05f, 1.0f), s.maxFlakes = WI("MaxFlakes", s.maxFlakes, 40, 3000), s.radius = WF("Box", s.radius, 5.0f, 20.0f);
+        s.speed = WF("FallSpeed", s.speed, 0.4f, 6.0f), s.sway = WF("Drift", s.sway, 0.0f, 3.0f), s.size = WF("FlakeSize", s.size, 0.005f, 0.1f);
+        s.opacity = WF("Opacity", s.opacity, 0.1f, 1.0f), s.wind = WF("Wind", s.wind, 0.0f, 20.0f), s.windDir = WF("WindDir", s.windDir, 0.0f, 359.0f);
+        s.art = WI("Texture", s.art, 0, 20), s.grey = WI("GreySky", s.grey, 0, 1) != 0, s.ground = WI("Ground", s.ground, 0, 1) != 0;
+        s.cover = WF("Cover", s.cover, 0.1f, 1.0f), s.road = WF("Road", s.road, 0.0f, 1.0f), s.trees = WF("Trees", s.trees, 0.0f, 1.0f);
+        s.settle = WF("SettleSeconds", s.settle, 0.0f, 300.0f), s.slip = WF("Slippery", s.slip, 0.0f, 1.0f);
+        s.spray = WI("Spray", s.spray, 0, 1) != 0, s.sprayAmt = WF("SprayAmount", s.sprayAmt, 0.0f, 2.0f), s.noise = WI("WindNoise", s.noise, 0, 1) != 0;
+    }
     auto PF =[](const char* k, float d, float lo, float hi) {
         char def[32], b[32];
         sprintf_s(def, "%.3f", d);
@@ -234,23 +265,37 @@ void LoadSettings() {
     pad::cfg.triggerDz = PF("TriggerDeadzone", pad::cfg.triggerDz, 0.0f, 0.4f);
 }
 
+// SaveSettings runs on every step of a slider: only what really changed goes to the file (each write opens it anew)
+void IniPut(const char* sec, const char* key, const char* val) {
+    static std::map<std::string, std::string> written;
+    std::string id = std::string(sec) + "|" + key;
+    auto it = written.find(id);
+    if (it != written.end() && it->second == val) return;
+    if (WritePrivateProfileStringA(sec, key, val, g_ini)) written[id] = val;
+}
+
 void SaveSettings() {
     auto W = [](const char* k, int v) {
         char b[32];
         sprintf_s(b, "%d", v);
-        WritePrivateProfileStringA("Menu", k, b, g_ini);
+        IniPut("Menu", k, b);
     };
     char b[32];
-    WritePrivateProfileStringA("Menu", "Language", S.lang == 1 ? "de" : "en", g_ini);
+    IniPut("Menu", "Language", S.lang == 1 ? "de" : "en");
     W("ToggleKey", S.toggleVk);
     W("BoostKey", S.boostVk);
     W("BulletTimeKey", S.slowVk);
     W("JumpKey", S.jumpVk);
     W("FreecamKey", S.freecamVk);
+    W("FreecamKeyMode", g_f7Mode);
+    W("PhotoHideHud", g_photoHud ? 1 : 0);
+    W("PhotoBars", g_photoBars ? 1 : 0);
+    W("PhotoFreeze", g_photoTime ? 1 : 0);
     W("ScreenshotKey", S.shotVk);
     W("ScreenshotWithMenu", S.shotMenu ? 1 : 0);
     W("AutopilotKey", S.apVk);
     W("FreeRoamAuto", S.freeRoamAuto ? 1 : 0);
+    W("CopsInOtherModes", S.copsMode);
     W("CutContent", S.cutContent);
     W("Telemetry", S.telemetry ? 1 : 0);
     W("SectionsAsSubmenus", S.foldSections ? 1 : 0);
@@ -266,15 +311,15 @@ void SaveSettings() {
     W("PadInGameMenus", pad::cfg.menus ? 1 : 0);
     {
         char v[32];
-        WritePrivateProfileStringA("Pad", "Drive", pad::cfg.drive ? "1" : "0", g_ini);
-        WritePrivateProfileStringA("Pad", "MuteGamePad", pad::cfg.muteGamePad ? "1" : "0", g_ini);
+        IniPut("Pad", "Drive", pad::cfg.drive ? "1" : "0");
+        IniPut("Pad", "MuteGamePad", pad::cfg.muteGamePad ? "1" : "0");
         ChaseSave();
         sprintf_s(v, "%.2f", pad::cfg.deadzone);
-        WritePrivateProfileStringA("Pad", "SteerDeadzone", v, g_ini);
+        IniPut("Pad", "SteerDeadzone", v);
         sprintf_s(v, "%.2f", pad::cfg.curve);
-        WritePrivateProfileStringA("Pad", "SteerCurve", v, g_ini);
+        IniPut("Pad", "SteerCurve", v);
         sprintf_s(v, "%.2f", pad::cfg.triggerDz);
-        WritePrivateProfileStringA("Pad", "TriggerDeadzone", v, g_ini);
+        IniPut("Pad", "TriggerDeadzone", v);
     }
     W("PauseReplayButton", replay::pauseReplayButton ? 1 : 0);
     W("ReplayAfterRace", replay::afterRace ? 1 : 0);
@@ -283,7 +328,7 @@ void SaveSettings() {
     W("Theme", S.theme);
     W("RightSide", S.rightSide);
     sprintf_s(b, "%.2f", S.scale);
-    WritePrivateProfileStringA("Menu", "Scale", b, g_ini);
+    IniPut("Menu", "Scale", b);
     W("PauseInMenu", S.pauseInMenu);
     W("BlockGameInput", S.blockInput);
     W("Overlay", S.overlay);
@@ -293,12 +338,12 @@ void SaveSettings() {
     auto CI = [](const char* k, int v) {
         char b[32];
         sprintf_s(b, "%d", v);
-        WritePrivateProfileStringA("Cinema", k, b, g_ini);
+        IniPut("Cinema", k, b);
     };
     auto CW = [](const char* k, float v) {
         char b[32];
         sprintf_s(b, "%.2f", v);
-        WritePrivateProfileStringA("Cinema", k, b, g_ini);
+        IniPut("Cinema", k, b);
     };
     const cinema::Config& c = cinema::cfg;
     CI("Style", c.style);
@@ -313,13 +358,13 @@ void SaveSettings() {
     CI("ShotTypesCount", cinema::SHOT_COUNT);
     CI("FocusOthers", c.focusOthers);
     CI("Revision", 23);
-    WritePrivateProfileStringA("Physics", "ChassisFix", phys::ChassisFix() ? "1" : "0", g_ini);
-    WritePrivateProfileStringA("Audio", "EngineFix", audio::engine.fix ? "1" : "0", g_ini);
-    WritePrivateProfileStringA("Audio", "MutePoliceRadio", audio::mutePoliceRadio ? "1" : "0", g_ini);
+    IniPut("Physics", "ChassisFix", phys::ChassisFix() ? "1" : "0");
+    IniPut("Audio", "EngineFix", audio::engine.fix ? "1" : "0");
+    IniPut("Audio", "MutePoliceRadio", audio::mutePoliceRadio ? "1" : "0");
     {
         char lvl[16];
         sprintf_s(lvl, "%d", audio::engine.fixLevel);
-        WritePrivateProfileStringA("Audio", "EngineFixLevel", lvl, g_ini);
+        IniPut("Audio", "EngineFixLevel", lvl);
     }
     CI("KeepOnRoad", c.keepOnRoad);
     CI("ShotLog", c.log);
@@ -332,18 +377,18 @@ void SaveSettings() {
     CW("PictureWidth", c.frame);
     CW("CutAfter", c.hold);
     sprintf_s(b, "%d", world::vis.carLod);
-    WritePrivateProfileStringA("World", "CarDetail", b, g_ini);
-    WritePrivateProfileStringA("World", "CarDetailZoom", world::vis.carLodZoom ? "1" : "0", g_ini);
+    IniPut("World", "CarDetail", b);
+    IniPut("World", "CarDetailZoom", world::vis.carLodZoom ? "1" : "0");
     sprintf_s(b, "%d", (int)(world::shadowMinSun + 0.5f));
-    WritePrivateProfileStringA("World", "ShadowMinSun", b, g_ini);
+    IniPut("World", "ShadowMinSun", b);
     const world::RainCfg& r = world::rain;
     auto RW = [&b](const char* k, float v) {
         sprintf_s(b, "%.3f", v);
-        WritePrivateProfileStringA("Rain", k, b, g_ini);
+        IniPut("Rain", k, b);
     };
     auto RWI = [&b](const char* k, int v) {
         sprintf_s(b, "%d", v);
-        WritePrivateProfileStringA("Rain", k, b, g_ini);
+        IniPut("Rain", k, b);
     };
     RW("Amount", r.amount), RWI("MaxDrops", r.maxDrops), RW("StreakLength", r.streak), RW("Box", r.radius), RW("FallSpeed", r.speed), RW("DropWidth", r.size);
     RW("Opacity", r.opacity), RW("Wind", r.wind), RW("WindDir", r.windDir), RWI("Lens", r.lens), RW("LensRate", r.lensRate);
@@ -351,6 +396,19 @@ void SaveSettings() {
     RWI("Spray", r.spray), RW("SprayAmount", r.sprayAmt), RW("WetGrip", r.wetGrip), RWI("Noise", r.noise), RW("NoiseVolume", r.noiseVol),
         RWI("NoisePitch", r.noisePitch), RWI("NoiseSound", r.noiseSfx), RWI("NoiseWind", r.noiseWind), RW("CameraMotion", r.motion);
     RWI("StormRain", world::storm.rain);
+    const world::SnowCfg& s = world::snow;
+    auto WW = [&b](const char* k, float v) {
+        sprintf_s(b, "%.3f", v);
+        IniPut("Snow", k, b);
+    };
+    auto WWI = [&b](const char* k, int v) {
+        sprintf_s(b, "%d", v);
+        IniPut("Snow", k, b);
+    };
+    WW("Amount", s.amount), WWI("MaxFlakes", s.maxFlakes), WW("Box", s.radius), WW("FallSpeed", s.speed), WW("Drift", s.sway), WW("FlakeSize", s.size);
+    WW("Opacity", s.opacity), WW("Wind", s.wind), WW("WindDir", s.windDir), WWI("Texture", s.art), WWI("GreySky", s.grey), WWI("Ground", s.ground);
+    WW("Cover", s.cover), WW("Road", s.road), WW("Trees", s.trees), WW("SettleSeconds", s.settle), WW("Slippery", s.slip);
+    WWI("Spray", s.spray), WW("SprayAmount", s.sprayAmt), WWI("WindNoise", s.noise);
 }
 
 // ------------------------------------------------------------------------------ helpers
@@ -478,8 +536,8 @@ struct ChaseVal {
 };
 ChaseVal g_chaseVals[] = {
     {"TrapCops", "Wartende Radar-Cops", "Waiting radar cops",
-     "So viele Cops warten gleichzeitig mit Radar am Straßenrand (Spiel: 1, als Cop 0; ChaseManager+0x70). Mehr heißt: du wirst schneller erwischt. Begrenzt durch die Radarplätze der Strecke und 8 freie Cops.",
-     "How many cops wait at the roadside with radar at the same time (game: 1, as a cop 0; ChaseManager+0x70). More means you get caught sooner. Limited by the track's radar spots and 8 free cops.",
+     "So viele Cops warten gleichzeitig mit Radar am Straßenrand (Spiel: 1, als Cop 0). Mehr heißt: du wirst schneller erwischt. Begrenzt durch die Radarplätze der Strecke und 8 freie Cops.",
+     "How many cops wait at the roadside with radar at the same time (game: 1, as a cop 0). More means you get caught sooner. Limited by the track's radar spots and 8 free cops.",
      0x7033B8, false, false, 1.0f, 0, 8, 1, "%.0f"},
     {"FirstCop", "Erster Radar-Cop nach", "First radar cop after",
      "AIChaseDefs initialSpawnDelay: so lange nach dem Start bleibt die Strecke frei von Radar-Cops (Spiel: 30 s).",
@@ -510,8 +568,8 @@ ChaseVal g_chaseVals[] = {
     {"Escape5", "Fluchtzeit Stufe 5", "Escape time level 5", "pursuitLevel_5_Duration.", "pursuitLevel_5_Duration.",
      0x699900, false, false, 1.0f, 5, 600, 5, "%.0f s"},
     {"Grace", "Schonfrist nach einer Verfolgung", "Grace period after a pursuit",
-     "racetune Perp.gracePeriod: so lange startet nach einer Verfolgung keine neue per Radar (Racer::HasPursuitImmunity 0x4C2F10).",
-     "racetune Perp.gracePeriod: for this long after a pursuit no new one starts by radar (Racer::HasPursuitImmunity 0x4C2F10).",
+     "racetune Perp.gracePeriod: so lange startet nach einer Verfolgung keine neue per Radar.",
+     "racetune Perp.gracePeriod: for this long after a pursuit no new one starts by radar.",
      0x14A7C, true, true, 1.0f, 0, 120, 1, "%.0f s"},
     {"FinishImmunity", "Schutz vor dem Ziel", "Protection before the finish",
      "SecondsImmunityBeforeFinish: kurz vor dem Ziel löst das Radar keine Verfolgung mehr aus (Spiel: 20).",
@@ -522,12 +580,12 @@ ChaseVal g_chaseVals[] = {
      "copSpawnDistanceThreshold: the radius in which the game places and reuses radar cops (game: 350 m).",
      0x699928, false, true, 1.0f, 50, 1500, 25, "%.0f m"},
     {"RadarMin", "Radar-Mindestreichweite", "Minimum radar range",
-     "Radarreichweite = max(dieser Wert, Tempo × Radar-Vorlauf) (AICop::DetectSpeeder 0x4A9B00, Spiel: 40 m).",
-     "Radar range = max(this value, speed × radar lead time) (AICop::DetectSpeeder 0x4A9B00, game: 40 m).",
+     "Radarreichweite = max(dieser Wert, Tempo × Radar-Vorlauf).",
+     "Radar range = max(this value, speed × radar lead time).",
      0x699904, false, true, 1.0f, 0, 400, 5, "%.0f m"},
     {"RadarLimit", "Radar-Tempolimit", "Radar speed limit",
-     "Ab diesem Tempo löst ein Radar-Cop eine Verfolgung aus (AICop::DetectSpeeder 0x4A9B00, Spiel: 60 mph). „Radar ignoriert dich“ hat Vorrang.",
-     "From this speed a radar cop starts a pursuit (AICop::DetectSpeeder 0x4A9B00, game: 60 mph). 'Radar ignores you' wins.",
+     "Ab diesem Tempo löst ein Radar-Cop eine Verfolgung aus. „Radar ignoriert dich“ hat Vorrang.",
+     "From this speed a radar cop starts a pursuit. 'Radar ignores you' wins.",
      game::kRadarFwdMph, false, true, 1.0f, 0, 250, 5, "%.0f mph"},
 };
 constexpr int kChaseVals = sizeof(g_chaseVals) / sizeof(g_chaseVals[0]);
@@ -1332,7 +1390,12 @@ void TeleportPage(Menu& m);
 void CameraPage(Menu& m);
 void ProfilePage(Menu& m);
 void DevPage(Menu& m);
-void WorldPage(Menu& m);
+void WeatherPage(Menu& m);
+void TimePage(Menu& m);
+void GraphicsPage(Menu& m);
+void Overlay3DPage(Menu& m);
+void TrafficItems(Menu& m);
+void VehicleLightsSection(Menu& m);
 void AudioPage(Menu& m);
 void RacePage(Menu& m);
 void DevFlagsPage(Menu& m);
@@ -1347,33 +1410,21 @@ void MainPage(Menu& m) {
         m.Info(L("Spielversion", "Game version"), L("unbekannt", "unknown"),
                L("Diese NFSHP2.exe ist nicht der analysierte Build (21.11.2002). Spielfunktionen sind aus Sicherheitsgründen gesperrt.",
                  "This NFSHP2.exe is not the analysed build (2002-11-21). Game features are disabled for safety."));
-    m.Sub(L("Fahrzeug", "Vehicle"), VehiclePage, L("Schaden, Boost, Sprung, Karosserie, Physik & Tuning.", "Damage, boost, jump, bodywork, physics & tuning."));
-    m.Sub("Garage", GaragePage,
-          L("Auto und Lackierung fürs nächste Rennen - auch für Cops und Gegner.", "Car and paint for the next race - for cops and racers too."));
-    m.Sub(L("Profil", "Profile"), ProfilePage,
-          L("NFS-Punkte setzen, alle Autos und Strecken freischalten. Sichert vorher deine .sav-Dateien.",
-            "Set NFS points, unlock all cars and tracks. Backs up your .sav files first."));
-    m.Sub("Teleport", TeleportPage, L("Wegpunkte, Startlinie, Führender, nächster Cop, Koordinaten, Strecke neu laden.",
-                                      "Waypoints, start line, leader, nearest cop, coordinates, reload track."));
-    m.Sub(L("Kamera", "Camera"), CameraPage, L("Freecam und jedem Auto zuschauen.", "Free camera and spectating any car."));
-    m.Sub("Replay", ReplayPage,
-          L("Das laufende Rennen als Replay ansehen (im Replay-Player des Spiels), Pause und Tempo, Aufnahmestatus, Kino-Kamera.",
-            "Watch the current race as a replay (in the game's own replay player), pause and speed, recording status, cinema camera."));
-    m.Sub(L("Andere Autos", "Other Cars"), OtherCarsPage,
-          L("Cops, Gegner und Verkehr: wegschleudern, festhalten, herholen, Kraftfeld, jedes Auto einzeln.",
-            "Cops, racers and traffic: launch, hold, fetch, force field, every car on its own."));
-    m.Sub(L("Polizei & Verfolgung", "Police & Pursuit"), CopsPage,
-          L("Cops einfrieren, unverhaftbar, Verfolgung steuern, Cop-Parameter.", "Freeze cops, unbustable, control pursuits, cop parameters."));
-    m.Sub(L("Rennen", "Race"), RacePage, L("Sofort-Sieg, Rennuhr, Gegner-KI (anhalten, Gummiband, Tempo), Streckeninfo.",
-                                           "Instant win, race clock, opponent AI (freeze, rubber band, speed), track info."));
-    m.Sub(L("Welt & Zeit", "World & Time"), WorldPage,
-          L("Stimmung, Tageszeit und Gewitter, Nebel, Licht und Sonne, Sichtbarkeit, Scheinwerfer und Blaulicht, Schwerkraft, Zeitlupe.",
-            "Mood, time of day and storm, fog, light and sun, visibility, headlights and police lights, gravity, slow motion."));
-    m.Sub(L("Audio & Musik", "Audio & Music"), AudioPage,
-          L("Aktueller Song, Titel wählen, Lautstärke pro Kanal, Motorsound (anderes Auto, Tonhöhe, Fix für leisen Motor), Akustikzone.",
-            "Current song, pick tracks, volume per channel, engine sound (other car, pitch, quiet-engine fix), acoustic zone."));
-    m.Sub(L("Einstellungen", "Settings"), SettingsPage, L("Sprache, Aussehen, Tasten und Verhalten des Menüs.", "Language, look, keys and behaviour of the menu."));
-    m.Sub(L("Entwickler", "Developer"), DevPage, L("Versteckte Schalter des Spiels und Live-Diagnose.", "The game's hidden switches and live diagnostics."));
+    m.Sub(L("Fahrzeug", "Vehicle"), VehiclePage, L("Reparieren, Autopilot, Boost, Stunts, Lichter, Reifen, Physik & Tuning.", "Repair, autopilot, boost, stunts, lights, tyres, physics & tuning."));
+    m.Sub("Garage", GaragePage, L("Auto und Lackierung fürs nächste Rennen - auch für Cops und Gegner.", "Car and paint for the next race - for cops and racers too."));
+    m.Sub(L("Kamera & Foto", "Camera & Photo"), CameraPage, L("Fotomodus, Freecam, Kino-Kamera, Kamera am Auto, Kamerafahrten, Zuschauen.", "Photo mode, freecam, cinema camera, car cameras, camera paths, spectating."));
+    m.Sub("Replay", ReplayPage, L("Das laufende Rennen ansehen, Replay automatisch nach dem Rennen, Pause und Tempo.", "Watch the current race, automatic replay after the race, pause and speed."));
+    m.Sub(L("Rennen", "Race"), RacePage, L("Neustart, Sofort-Sieg, Runden, Free Roam, Gegner-KI, Chaos-Modus.", "Restart, instant win, laps, free roam, opponent AI, chaos mode."));
+    m.Sub(L("Polizei & Verfolgung", "Police & Pursuit"), CopsPage, L("Cops, Sperren und Hubschrauber rufen, unverhaftbar sein, Verfolgungen steuern.", "Call cops, roadblocks and helicopters, be unbustable, control pursuits."));
+    m.Sub(L("Andere Autos", "Other Cars"), OtherCarsPage, L("Cops, Gegner und Verkehr: wegschleudern, festhalten, herholen, Formationen, jedes Auto einzeln.", "Cops, racers and traffic: launch, hold, fetch, formations, every car on its own."));
+    m.Sub("Teleport", TeleportPage, L("Wegpunkte, Checkpoint, Startlinie, Führender, nächster Cop, Koordinaten.", "Waypoints, checkpoint, start line, leader, nearest cop, coordinates."));
+    m.Sub(L("Wetter & Tageszeit", "Weather & Time of Day"), WeatherPage, L("Fertige Stimmungen, Tageszeit, Regen, Schnee, Gewitter, Nebel, Licht und Sonne.", "Ready-made moods, time of day, rain, snow, thunderstorm, fog, light and sun."));
+    m.Sub(L("Zeit & Schwerkraft", "Time & Gravity"), TimePage, L("Zeitlupe, Zeitstopp, Bullet-Time, Schwerkraft.", "Slow motion, time stop, bullet time, gravity."));
+    m.Sub(L("Grafik & Effekte", "Graphics & Effects"), GraphicsPage, L("Detailstufe und Sichtbarkeit der Autos, Himmel, Streckenlichter, Bremsspuren, Partikel.", "Car detail and visibility, sky, track lights, skid marks, particles."));
+    m.Sub(L("Audio & Musik", "Audio & Music"), AudioPage, L("Titel wählen, Lautstärke, Motorsound, Polizeifunk, Sprach-Jukebox.", "Pick tracks, volume, engine sound, police radio, speech jukebox."));
+    m.Sub(L("Profil", "Profile"), ProfilePage, L("NFS-Punkte, Autos und Strecken freischalten, Sicherungen.", "NFS points, unlock cars and tracks, backups."));
+    m.Sub(L("Einstellungen", "Settings"), SettingsPage, L("Sprache, Aussehen, Anzeigen, Controller, Tasten.", "Language, look, panels, controller, keys."));
+    m.Sub(L("Entwickler", "Developer"), DevPage, L("Linien in der 3D-Welt, versteckte Schalter des Spiels, Live-Diagnose.", "Lines in the 3D world, the game's hidden switches, live diagnostics."));
 }
 
 void VehiclePage(Menu& m) {
@@ -1386,29 +1437,21 @@ void VehiclePage(Menu& m) {
     } else {
         m.Info("Status", L("kein Rennen aktiv", "no race running"), L("Die Fahrzeugfunktionen wirken nur während eines Rennens.", "Vehicle features only work during a race."));
     }
-    m.Sub(L("Physik & Tuning", "Physics & Tuning"), TuningPage, L("Motor, Getriebe, Antrieb, Reifen, Lenkung, Bremsen, Geist - live und jederzeit rückgängig.", "Engine, gearbox, drive, tyres, steering, brakes, ghost - live and always undoable."), phys::Active() || g_tune.Active() ? L("aktiv", "active") : nullptr);
-
-    m.Section(L("SCHADEN", "DAMAGE"));
-    if (m.Action(L("Reparieren", "Repair"), L("Setzt alle 10 Schadenszonen über die spieleigene Funktion 0x42DA40 auf 0 % und repariert platte Reifen.",
-                                             "Resets all 10 damage zones to 0 % using the game's own function 0x42DA40 and fixes flat tyres."))) {
+    if (m.Action(L("Reparieren", "Repair"), L("Setzt alle Schäden zurück und repariert platte Reifen.",
+                                             "Resets all damage and fixes flat tyres."))) {
         bool ok = game::SetDamage(car, 0.0f);
         game::RepairTyres(car);
         m.Notify(ok ? L("Auto repariert", "Car repaired") : L("Schadensmodell nicht aktiv", "Damage model not active"));
     }
     m.Toggle(L("Unzerstörbar", "Indestructible"), g_noDamage, L("Repariert das Auto automatisch, sobald es Schaden nimmt.", "Repairs the car automatically as soon as it takes damage."));
-    if (m.Action(L("Totalschaden", "Wreck it"), L("Alle Zonen auf 100 % - nur für die Optik.", "All zones to 100 % - just for the looks."))) {
-        game::SetDamage(car, 100.0f);
-        m.Notify(L("Totalschaden!", "Totalled!"));
+    if (m.Action(L("Auf die Straße setzen", "Put back on road"),
+                 L("Die Reset-Funktion des Spiels, nur ohne die Sperre während einer Verfolgung.",
+                   "The game's own reset, without the pursuit lockout."))) {
+        bool ok = game::CarReset(car, 15.65f);
+        m.Notify(ok ? L("Zurück auf der Straße", "Back on the road")
+                    : L("Reset gerade nicht möglich (erste 10 s oder Reset läuft)", "Reset not possible right now (first 10 s or reset running)"));
     }
-
-    m.Section(L("BOOST & SPRUNG", "BOOST & JUMP"));
-    m.Toggle(L("Boost aktiv", "Boost enabled"), g_boost,
-             F(L("Halte %s für zusätzlichen Schub in Fahrtrichtung.", "Hold %s for extra thrust in driving direction."), KeyName(S.boostVk).c_str()).c_str());
-    m.Float(L("Boost-Stärke", "Boost strength"), g_boostAccel, 2.0f, 60.0f, 1.0f, "%.0f m/s²",
-            L("Zusätzliche Beschleunigung. 10 m/s² sind etwa 1 g.", "Extra acceleration. 10 m/s² is about 1 g."));
-    m.Toggle(L("Sprung aktiv", "Jump enabled"), g_jump,
-             F(L("Drücke %s zum Springen - auch in der Luft.", "Press %s to jump - works in mid-air too."), KeyName(S.jumpVk).c_str()).c_str());
-    m.Float(L("Sprungkraft", "Jump power"), g_jumpSpeed, 2.0f, 60.0f, 1.0f, "%.0f m/s", L("Geschwindigkeit nach oben pro Sprung.", "Upward speed added per jump."));
+    m.Sub(L("Physik & Tuning", "Physics & Tuning"), TuningPage, L("Motor, Getriebe, Antrieb, Reifen, Lenkung, Bremsen, Geist - live und jederzeit rückgängig.", "Engine, gearbox, drive, tyres, steering, brakes, ghost - live and always undoable."), phys::Active() || g_tune.Active() ? L("aktiv", "active") : nullptr);
 
     m.Section("AUTOPILOT");
     if (!ap::Installed()) {
@@ -1429,7 +1472,7 @@ void VehiclePage(Menu& m) {
                L("Gemütlich: Straßenmitte, früh und sanft bremsen. Kino: leicht auf der Ideallinie, ruhige Lenkung. Sportlich: Kurventempo wie die Renn-KI, Ideallinie, spät bremsen.",
                  "Relaxed: middle of the road, brakes early and gently. Cinematic: a little towards the racing line, calm steering. Sporty: corner speeds like the race AI, racing line, late braking."));
         m.Toggle(L("Ausweichen", "Avoid traffic"), ap::cfg.avoid,
-                 L("Die Ausweich-Logik des Spiels (0x4A67C0) lenkt um Autos herum und bremst hinter ihnen.", "The game's own avoidance (0x4A67C0) steers around cars and slows down behind them."));
+                 L("Die Ausweich-Logik des Spiels lenkt um Autos herum und bremst hinter ihnen.", "The game's own avoidance steers around cars and slows down behind them."));
         static const char* const kEndDe[] = {"anhalten", "zurück zum Start"};
         static const char* const kEndEn[] = {"stop", "back to the start"};
         m.List(L("Am Streckenende", "At the end of the road"), ap::cfg.atEnd, S.lang == 1 ? kEndDe : kEndEn, 2,
@@ -1457,15 +1500,17 @@ void VehiclePage(Menu& m) {
     m.Float(L("Max. Schub", "Max push"), g_cruiseAccel, 1.0f, 20.0f, 1.0f, "%.0f m/s²",
             L("Wie stark der Tempomat höchstens nachschiebt. Klein = sanft, groß = fast wie Boost.", "How hard it pushes at most. Small = gentle, big = almost like boost."));
 
-    m.Section(L("AKTIONEN", "ACTIONS"));
-    if (m.Action(L("Auf die Straße setzen", "Put back on road"),
-                 L("Die Reset-Funktion des Spiels (R-Taste, 0x4163A0), nur ohne die Sperre während einer Verfolgung.",
-                   "The game's own reset (R key, 0x4163A0), without the pursuit lockout."))) {
-        bool ok = game::CarReset(car, 15.65f);
-        m.Notify(ok ? L("Zurück auf der Straße", "Back on the road")
-                    : L("Reset gerade nicht möglich (erste 10 s oder Reset läuft)", "Reset not possible right now (first 10 s or reset running)"));
-    }
-    if (m.Action(L("Fahrzeug sofort stoppen", "Stop vehicle"), L("Setzt das Tempo über Car::SetSpeed (0x4164D0) auf 0.", "Sets the speed to 0 via Car::SetSpeed (0x4164D0)."))) {
+    m.Section(L("BOOST & SPRUNG", "BOOST & JUMP"));
+    m.Toggle(L("Boost aktiv", "Boost enabled"), g_boost,
+             F(L("Halte %s für zusätzlichen Schub in Fahrtrichtung.", "Hold %s for extra thrust in driving direction."), KeyName(S.boostVk).c_str()).c_str());
+    m.Float(L("Boost-Stärke", "Boost strength"), g_boostAccel, 2.0f, 60.0f, 1.0f, "%.0f m/s²",
+            L("Zusätzliche Beschleunigung. 10 m/s² sind etwa 1 g.", "Extra acceleration. 10 m/s² is about 1 g."));
+    m.Toggle(L("Sprung aktiv", "Jump enabled"), g_jump,
+             F(L("Drücke %s zum Springen - auch in der Luft.", "Press %s to jump - works in mid-air too."), KeyName(S.jumpVk).c_str()).c_str());
+    m.Float(L("Sprungkraft", "Jump power"), g_jumpSpeed, 2.0f, 60.0f, 1.0f, "%.0f m/s", L("Geschwindigkeit nach oben pro Sprung.", "Upward speed added per jump."));
+
+    m.Section("STUNTS");
+    if (m.Action(L("Fahrzeug sofort stoppen", "Stop vehicle"), L("Setzt das Tempo über Car::SetSpeed auf 0.", "Sets the speed to 0 via Car::SetSpeed."))) {
         game::CarSetSpeed(car, 0.0f);
         m.Notify(L("Gestoppt", "Stopped"));
     }
@@ -1474,8 +1519,6 @@ void VehiclePage(Menu& m) {
         game::CarSetSpeed(car, game::SpeedMps(car) + 25.0f);
         m.Notify(L("Katapult!", "Launch!"));
     }
-
-    m.Section(L("STUNTS", "STUNTS"));
     if (m.Action(L("Aufrichten", "Flip upright"),
                  L("Stellt das Auto an derselben Stelle wieder auf die Räder, Nase in die alte Richtung. Anders als 'Auf die Straße setzen' ohne Sprung zurück auf die Strecke.",
                    "Puts the car back on its wheels at the same spot, nose in the old direction. Unlike 'Put back on road' it does not move you back onto the track.")))
@@ -1497,28 +1540,7 @@ void VehiclePage(Menu& m) {
     m.Float(L("Drehtempo", "Spin rate"), g_spinDeg, -720.0f, 720.0f, 15.0f, "%.0f °/s",
             L("Grad pro Sekunde, das Vorzeichen ist die Richtung. 360 = eine Umdrehung pro Sekunde.", "Degrees per second, the sign is the direction. 360 = one turn per second."));
 
-    m.Section(L("KAROSSERIE", "BODYWORK"));
-    bool hasHood = false, hasTrunk = false;
-    bool dmgOn = game::HoodTrunk(car, hasHood, hasTrunk);
-    const char* noDmg = L("Schaden aus", "damage off");
-    const char* noPart = L("hat dieses Auto nicht", "not on this car");
-    if (m.Action(L("Motorhaube aufspringen lassen", "Pop the hood"),
-                 L("Schadenszone 0 auf 75 % - ab 70 % klappt das Spiel die Haube auf (VehicleModel 0x42BBA0). Nur bei Autos mit 'bouncehood' in vehicle.ini. Von hinten sieht man sie oft nicht - Motorhauben-Kamera nehmen.",
-                   "Damage zone 0 to 75 % - above 70 % the game flips the hood open (VehicleModel 0x42BBA0). Only on cars with 'bouncehood' in vehicle.ini. Often hidden from the chase camera - use the hood view."),
-                 !dmgOn ? noDmg : !hasHood ? noPart : nullptr))
-        m.Notify(!dmgOn ? L("Schadensmodell nicht aktiv", "Damage model not active") : !hasHood ? L("Dieses Auto hat keine Klappe vorne", "This car has no opening hood")
-                 : game::SetZoneDamage(car, 0, 75.0f) ? L("Haube auf", "Hood open") : L("Ging nicht", "Did not work"));
-    if (m.Action(L("Kofferraum aufspringen lassen", "Pop the trunk"),
-                 L("Schadenszone 7 auf 95 % - ab 90 % geht der Kofferraum auf. Nur bei Autos mit 'bouncetrunk' in vehicle.ini.",
-                   "Damage zone 7 to 95 % - above 90 % the trunk opens. Only on cars with 'bouncetrunk' in vehicle.ini."),
-                 !dmgOn ? noDmg : !hasTrunk ? noPart : nullptr))
-        m.Notify(!dmgOn ? L("Schadensmodell nicht aktiv", "Damage model not active") : !hasTrunk ? L("Dieses Auto hat keinen Kofferraumdeckel", "This car has no opening trunk")
-                 : game::SetZoneDamage(car, 7, 95.0f) ? L("Kofferraum auf", "Trunk open") : L("Ging nicht", "Did not work"));
-    if (m.Action(L("Haube und Kofferraum reparieren", "Fix hood and trunk"), L("Setzt nur die Zonen 0 und 7 zurück.", "Resets only zones 0 and 7."))) {
-        bool ok = game::SetZoneDamage(car, 0, 0.0f) && game::SetZoneDamage(car, 7, 0.0f);
-        m.Notify(ok ? L("Repariert", "Fixed") : L("Schadensmodell nicht aktiv", "Damage model not active"));
-    }
-
+    VehicleLightsSection(m);
     m.Section(L("REIFEN", "TYRES"));
     {
         unsigned flat = game::FlatTyres(car);
@@ -1534,8 +1556,8 @@ void VehiclePage(Menu& m) {
         static const char* const kSelEn[] = {"all four", "front left", "front right", "rear left", "rear right", "both front", "both rear", "random tyre"};
         m.List(L("Reifen", "Tyre"), g_tyreSel, S.lang == 1 ? kSelDe : kSelEn, 8);
         if (m.Action(L("Platzen lassen", "Burst"),
-                     L("Wie ein Nagelband: der spieleigene Reifenplatzer (0x429070) mit Knall. Ein platter Reifen hat nur noch halben Grip.",
-                       "Like a spike strip: the game's own puncture (0x429070) with the bang. A flat tyre has half the grip."))) {
+                     L("Wie ein Nagelband: der spieleigene Reifenplatzer mit Knall. Ein platter Reifen hat nur noch halben Grip.",
+                       "Like a spike strip: the game's own puncture with the bang. A flat tyre has half the grip."))) {
             static const unsigned kMask[] = {0xF, 1, 2, 4, 8, 3, 0xC, 0};
             unsigned mask = kMask[g_tyreSel];
             if (!mask) {
@@ -1552,7 +1574,31 @@ void VehiclePage(Menu& m) {
         if (m.Action(L("Reifen reparieren", "Fix tyres"), L("Nur die Reifen, der Schaden bleibt.", "Only the tyres, damage stays.")))
             m.Notify(game::RepairTyres(car) ? L("Reifen repariert", "Tyres fixed") : L("Ging nicht", "Did not work"));
     }
-
+    m.Section(L("SCHADEN & KAROSSERIE", "DAMAGE & BODYWORK"));
+    if (m.Action(L("Totalschaden", "Wreck it"), L("Alle Zonen auf 100 % - nur für die Optik.", "All zones to 100 % - just for the looks."))) {
+        game::SetDamage(car, 100.0f);
+        m.Notify(L("Totalschaden!", "Totalled!"));
+    }
+    bool hasHood = false, hasTrunk = false;
+    bool dmgOn = game::HoodTrunk(car, hasHood, hasTrunk);
+    const char* noDmg = L("Schaden aus", "damage off");
+    const char* noPart = L("hat dieses Auto nicht", "not on this car");
+    if (m.Action(L("Motorhaube aufspringen lassen", "Pop the hood"),
+                 L("Schadenszone 0 auf 75 % - ab 70 % klappt das Spiel die Haube auf. Nur bei Autos mit 'bouncehood' in vehicle.ini. Von hinten sieht man sie oft nicht - Motorhauben-Kamera nehmen.",
+                   "Damage zone 0 to 75 % - above 70 % the game flips the hood open. Only on cars with 'bouncehood' in vehicle.ini. Often hidden from the chase camera - use the hood view."),
+                 !dmgOn ? noDmg : !hasHood ? noPart : nullptr))
+        m.Notify(!dmgOn ? L("Schadensmodell nicht aktiv", "Damage model not active") : !hasHood ? L("Dieses Auto hat keine Klappe vorne", "This car has no opening hood")
+                 : game::SetZoneDamage(car, 0, 75.0f) ? L("Haube auf", "Hood open") : L("Ging nicht", "Did not work"));
+    if (m.Action(L("Kofferraum aufspringen lassen", "Pop the trunk"),
+                 L("Schadenszone 7 auf 95 % - ab 90 % geht der Kofferraum auf. Nur bei Autos mit 'bouncetrunk' in vehicle.ini.",
+                   "Damage zone 7 to 95 % - above 90 % the trunk opens. Only on cars with 'bouncetrunk' in vehicle.ini."),
+                 !dmgOn ? noDmg : !hasTrunk ? noPart : nullptr))
+        m.Notify(!dmgOn ? L("Schadensmodell nicht aktiv", "Damage model not active") : !hasTrunk ? L("Dieses Auto hat keinen Kofferraumdeckel", "This car has no opening trunk")
+                 : game::SetZoneDamage(car, 7, 95.0f) ? L("Kofferraum auf", "Trunk open") : L("Ging nicht", "Did not work"));
+    if (m.Action(L("Haube und Kofferraum reparieren", "Fix hood and trunk"), L("Setzt nur die Zonen 0 und 7 zurück.", "Resets only zones 0 and 7."))) {
+        bool ok = game::SetZoneDamage(car, 0, 0.0f) && game::SetZoneDamage(car, 7, 0.0f);
+        m.Notify(ok ? L("Repariert", "Fixed") : L("Schadensmodell nicht aktiv", "Damage model not active"));
+    }
 }
 
 const char* GroupText(Group g, const char* cops, const char* racers, const char* traffic) {
@@ -1620,14 +1666,23 @@ void OtherCarsPage(Menu& m) {
         m.Info("Status", L("kein Rennen aktiv", "no race running"));
         return;
     }
+    m.Section(L("Einzelnes Auto", "SINGLE CAR"));
+    for (int i = 0; i < game::kMaxCars; ++i) {
+        uintptr_t car = game::CarAt(i);
+        if (!car || i == game::PlayerIndex()) continue;
+        float d = Distance(car, me);
+        std::string right = d >= 0 ? F("%.0f m", d) : "";
+        if (g_frozenMask & (1u << i)) right = L("fest · ", "held · ") + right;
+        if (IsParked(car)) right = L("geparkt · ", "parked · ") + right;
+        if (m.Sub(CarLabel(i).c_str(), CarPage, nullptr, right.c_str())) g_selCar = i;
+    }
     m.Section("COPS");
     GroupActions(m, G_COPS);
     m.Section(L("GEGNER", "RACERS"));
     GroupActions(m, G_RACERS);
-    if (AnyInGroup(G_TRAFFIC)) {
-        m.Section(L("VERKEHR", "TRAFFIC"));
-        GroupActions(m, G_TRAFFIC);
-    }
+    m.Section(L("VERKEHR", "TRAFFIC"));
+    TrafficItems(m);
+    if (AnyInGroup(G_TRAFFIC)) GroupActions(m, G_TRAFFIC);
     FormationSection(m);
 
     m.Section(L("KRAFTFELD", "FORCE FIELD"));
@@ -1675,16 +1730,6 @@ void OtherCarsPage(Menu& m) {
         }
     }
 
-    m.Section(L("ALLE AUTOS", "ALL CARS"));
-    for (int i = 0; i < game::kMaxCars; ++i) {
-        uintptr_t car = game::CarAt(i);
-        if (!car || i == game::PlayerIndex()) continue;
-        float d = Distance(car, me);
-        std::string right = d >= 0 ? F("%.0f m", d) : "";
-        if (g_frozenMask & (1u << i)) right = L("fest · ", "held · ") + right;
-        if (IsParked(car)) right = L("geparkt · ", "parked · ") + right;
-        if (m.Sub(CarLabel(i).c_str(), CarPage, nullptr, right.c_str())) g_selCar = i;
-    }
 }
 
 // ------------------------------------------------------------------------------ AI per car (RE-7 ai_control_report B)
@@ -1922,20 +1967,20 @@ void CarAiSection(Menu& m, uintptr_t car) {
                                "How the game's AI drives this car (recipes from the RE-7 report). Lasts until the race ends; a replay afterwards will deviate."));
     bool parked = IsParked(car);
     if (m.Toggle(L("KI abschalten (parken)", "Switch AI off (park)"), parked,
-                 L("Das Auto hält mit der Park-Funktion des Spiels an (0x4CD060) und bleibt mit Handbremse stehen - es bleibt aber ein echtes Auto: anschiebbar, rammbar, im Rennen gewertet. Ein Cop in einer laufenden Verfolgung bleibt Teil davon.",
-                   "The car stops with the game's own parking function (0x4CD060) and stays put with the handbrake - but it remains a real car: pushable, rammable, still counted in the race. A cop in a running pursuit stays part of it.")))
+                 L("Das Auto hält mit der Park-Funktion des Spiels an und bleibt mit Handbremse stehen - es bleibt aber ein echtes Auto: anschiebbar, rammbar, im Rennen gewertet. Ein Cop in einer laufenden Verfolgung bleibt Teil davon.",
+                   "The car stops with the game's own parking function and stays put with the handbrake - but it remains a real car: pushable, rammable, still counted in the race. A cop in a running pursuit stays part of it.")))
         if (!SetParked(car, parked)) m.Notify(L("Geht bei diesem Auto nicht", "Not possible for this car"));
     float f = SpeedFactor(car);
     if (m.Float(L("Tempo-Faktor", "Speed factor"), f, 0.3f, 1.3f, 0.05f, "×%.2f",
-                L("Multipliziert den KI-Tempofaktor des Autos (Car+0x240). Langsamer wirkt zuverlässig; über ×1 bremst das Spiel teils selbst wieder ein.",
-                  "Multiplies the car's AI speed factor (Car+0x240). Slower works reliably; above ×1 the game partly caps it again.")))
+                L("Multipliziert den KI-Tempofaktor des Autos. Langsamer wirkt zuverlässig; über ×1 bremst das Spiel teils selbst wieder ein.",
+                  "Multiplies the car's AI speed factor. Slower works reliably; above ×1 the game partly caps it again.")))
         SetSpeedFactor(car, f);
     uintptr_t b = SkillBlock(car);
     if (b) {
         int sk = util::ReadOr<uint16_t>(b, 0);
         if (m.Int(L("Können", "Skill"), sk, 0, 10, 1, "%d",
-                  L("AIRacers.ini skill (0-10): Tempo in der Kurve (0x4C4BB0) und Wahl der Abzweigungen (0x4C4FC0).",
-                    "AIRacers.ini skill (0-10): cornering speed (0x4C4BB0) and choice of branches (0x4C4FC0).")))
+                  L("AIRacers.ini skill (0-10): Tempo in der Kurve und Wahl der Abzweigungen.",
+                    "AIRacers.ini skill (0-10): cornering speed and choice of branches.")))
             util::Write<uint16_t>(b, (uint16_t)sk);
         int at = util::ReadOr<int>(b + 8, 3);
         if (at < 1) at = 3;
@@ -1943,8 +1988,8 @@ void CarAiSection(Menu& m, uintptr_t car) {
         static const char* const kAttDe[] = {"ängstlich", "vorsichtig", "neutral", "aggressiv", "wütend"};
         static const char* const kAttEn[] = {"timid", "cautious", "neutral", "aggressive", "angry"};
         if (m.List(L("Haltung", "Attitude"), sel, S.lang == 1 ? kAttDe : kAttEn, 5,
-                   L("AIRacers.ini attitude: wie das Auto anderen ausweicht (0x4C51F0). Aggressiv und wütend rächen sich nach einem Rempler an dir (0x4C57F0) und jagen dich eine Weile.",
-                     "AIRacers.ini attitude: how the car avoids others (0x4C51F0). Aggressive and angry take revenge on you after a bump (0x4C57F0) and hunt you for a while.")))
+                   L("AIRacers.ini attitude: wie das Auto anderen ausweicht. Aggressiv und wütend rächen sich nach einem Rempler an dir und jagen dich eine Weile.",
+                     "AIRacers.ini attitude: how the car avoids others. Aggressive and angry take revenge on you after a bump and hunt you for a while.")))
             util::Write<int>(b + 8, sel + 1);
     }
     m.EndSection();
@@ -2171,6 +2216,12 @@ float g_fcGameNear = 0.0f, g_fcGameFar = 0.0f;
 bool g_fcFreeze = false;                 // photo mode: simulation stands still
 bool g_fcMouseHeld = false;
 float g_fcRoll = 0.0f;                   // degrees, around the view direction
+WORD g_fcPadPrev = 0xFFFF;               // pad buttons of the last frame; all "held" at the start, so the press that opened it does not count
+// photo mode: the freecam plus a clean picture (HUD off, cinema bars, time stopped) in one go; leaving it puts back what was there
+bool g_photo = false;
+int g_f7Mode = 0;                        // what the freecam key starts: 0 = photo mode, 1 = plain freecam
+bool g_photoHud = true, g_photoBars = true, g_photoTime = true;
+struct PhotoPrev { bool hud, bars, frozen; } g_photoPrev;
 bool g_hideHud = false;                  // race HUD (and the menu's status lines) hidden
 uintptr_t g_hudHiddenBy = 0;             // HUD widget we set the hidden flag on
 bool g_letterbox = false;                // the game's own cinema bars (<LETTERBOX> widget)
@@ -2393,6 +2444,34 @@ bool PushFreecam() {
 bool StartFreecam();
 void PathStop();
 
+// "time stands still" for the free camera: the menu's own freeze in a race, the player's pause in a replay
+bool TimeFrozen() { return replay::ControlsActive() ? replay::Get().paused : g_fcFreeze; }
+void FreezeTime(bool on) {
+    if (!replay::ControlsActive()) g_fcFreeze = on;
+    else if (replay::Get().paused != on) replay::TogglePause();
+}
+
+void PhotoRestore() {
+    if (!g_photo) return;
+    g_photo = false;
+    g_hideHud = g_photoPrev.hud;
+    g_letterbox = g_photoPrev.bars;
+    FreezeTime(g_photoPrev.frozen);
+    util::Log("Fotomodus aus");
+}
+
+bool PhotoStart() {
+    if (g_photo) return true;
+    if (!StartFreecam()) return false;  // a freecam that is already flying stays where it is
+    g_photoPrev = {g_hideHud, g_letterbox, TimeFrozen()};
+    g_photo = true;
+    if (g_photoHud) g_hideHud = true;
+    if (g_photoBars) g_letterbox = true;
+    if (g_photoTime) FreezeTime(true);
+    util::Log("Fotomodus an (HUD %s, Balken %s, Zeit %s)", g_photoHud ? "aus" : "bleibt", g_photoBars ? "an" : "bleiben", g_photoTime ? "steht" : "läuft");
+    return true;
+}
+
 int CamSlotLoad(int i) {  // 0 ok, 1 empty, 2 other track, 3 no race
     LoadCamSlots();
     const CamSlot& c = g_camSlots[i];
@@ -2443,6 +2522,7 @@ void StopFreecam() {
     g_ccCar = 0, g_ccMode = -1;
     game::SetFreeCamAnchor(0);
     game::SetFreeCam(false);
+    PhotoRestore();
     util::Log("Freecam aus");
 }
 
@@ -2452,6 +2532,7 @@ bool StartFreecam() {
     if (!game::PlayerCar() || !FcFromGameCamera()) return false;
     if (!PushFreecam()) return false;
     input::TakeWheel();
+    g_fcPadPrev = 0xFFFF;
     g_freecam = true;
     util::Log("Freecam an");
     return true;
@@ -2708,17 +2789,22 @@ void PathTick(float dt) {
     }
 }
 
-// keys only while flying with the menu closed (the game gets no keyboard then)
-void RegieKeys() {
+// keys only while flying with the menu closed (the game gets no keyboard then); pad: X HUD, Y bars, B time, A picture
+void RegieKeys(WORD padHit) {
     using input::KeyHeld;
-    static bool prev[5] = {};
-    const int vk[5] = {'V', 'G', 'K', VK_DELETE, 'P'};
-    for (int i = 0; i < 5; ++i) {
+    static bool prev[8] = {};
+    const int vk[8] = {'V', 'G', 'K', VK_DELETE, 'P', 'H', 'B', 'T'};
+    const WORD pad[8] = {0, 0, 0, 0, 0, PAD_X, PAD_Y, PAD_B};
+    if (padHit & PAD_A) shot::Request(S.shotMenu);
+    for (int i = 0; i < 8; ++i) {
         bool down = KeyHeld(vk[i]);
-        bool hit = down && !prev[i];
+        bool hit = (down && !prev[i]) || (padHit & pad[i]);
         prev[i] = down;
         if (!hit) continue;
         switch (i) {
+            case 5: g_hideHud = !g_hideHud; break;
+            case 6: g_letterbox = !g_letterbox; break;
+            case 7: FreezeTime(!TimeFrozen()); break;
             case 0: {
                 int p = g_ccMode >= 0 ? (g_ccPreset + (KeyHeld(VK_SHIFT) ? kCcPresets - 1 : 1)) % kCcPresets : g_ccPreset;
                 int r = StartCarCam(p);
@@ -2867,7 +2953,12 @@ void UpdateFreecam(float dt, bool menuOpen) {
             g_menu.Notify(L("Auto ist weg - Freecam wieder frei", "Car is gone - freecam is free again"));
         }
     }
-    if (!menuOpen) RegieKeys();
+    {
+        PadState pad = input::Pad();
+        WORD now = pad.ok ? pad.buttons : 0, hit = (pad.buttons & PAD_RB) ? 0 : now & ~g_fcPadPrev;
+        g_fcPadPrev = now;
+        if (!menuOpen) RegieKeys(hit);
+    }
     if (g_pathPlay) {
         g_fcMouseHeld = false;
         input::TakeWheel();
@@ -2982,6 +3073,20 @@ void UpdateFreecam(float dt, bool menuOpen) {
     if (!PushFreecam()) StopFreecam();
 }
 
+void TogglePhoto(Menu& m) {
+    if (g_photo) {
+        StopFreecam();
+        m.Notify(L("Fotomodus aus", "Photo mode off"));
+    } else if (PhotoStart()) {
+        m.Close();  // the camera only flies while the menu is closed
+        m.NotifyLong(7.0, F(L("Fotomodus - WASD fliegen, rechte Maustaste umsehen, Mausrad zoomen.\nH HUD · B Balken · T Zeit · %s Bild · %s Ende",
+                              "Photo mode - WASD fly, right mouse button look, wheel zoom.\nH HUD · B bars · T time · %s picture · %s end"),
+                            KeyName(S.shotVk).c_str(), KeyName(S.freecamVk).c_str()).c_str());
+    } else {
+        m.Notify(L("Der Fotomodus geht nur im Rennen", "Photo mode only works in a race"));
+    }
+}
+
 void ToggleFreecam(Menu& m) {
     if (g_freecam) {
         StopFreecam();
@@ -3064,7 +3169,7 @@ void PathPage(Menu& m) {
         return;
     }
     int n = (int)g_path.keys.size();
-    std::string st = !n ? std::string(L("leer - in der Freecam mit K Keyframes setzen", "empty - add keyframes with K in the freecam"))
+    std::string st = !n ? std::string(L("leer - Taste K setzt einen", "empty - press K to add one"))
                         : F(L("%d Keyframes · %s", "%d keyframes · %s"), n,
                             g_path.carSpace ? L("am Auto", "car-relative") : F(L("Welt, Strecke %d", "world, track %d"), g_path.track).c_str());
     m.Info("Status", st.c_str(),
@@ -3178,7 +3283,7 @@ void SpotsFrame() {
 }
 
 void SpotsSection(Menu& m) {
-    m.Section(L("KAMERAPUNKTE DIESER STRECKE", "CAMERA SPOTS OF THIS TRACK"),
+    m.Section(L("Kamerapunkte dieser Strecke", "CAMERA SPOTS OF THIS TRACK"),
               L("Eigene feste Kameraplätze wie die Streckenkameras im PS2-Replay: Die Regie nimmt für eine Straßenrand-Einstellung meist einen davon, wenn er 20-140 m vor dem Auto liegt und freie Sicht hat. Gespeichert pro Strecke in der INI.",
                 "Your own fixed camera places like the trackside cameras of the PS2 replay: for a roadside shot the director usually takes one of them when it lies 20-140 m ahead of the car with a free view. Stored per track in the INI."));
     if (g_spotTrack < 0) {
@@ -3264,8 +3369,8 @@ void CinemaPage(Menu& m) {
                 L("Anteil der Schnitte, bei denen die Kamera stattdessen weich zur nächsten Position fährt. Standard 0 %: harte Schnitte wirken besser.", "Share of cuts where the camera moves smoothly to the next position instead. Default 0 %: hard cuts look better.")))
         cinema::cfg.blend = blendPct / 100.0f;
     m.Toggle(L("Auf der Straße bleiben", "Stay on the road"), cinema::cfg.keepOnRoad,
-             L("Kameras stehen innerhalb des Straßenrands statt dahinter, Kamerawagen bleiben auf der Straße und ziehen vor Wände. Vor jeder Einstellung prüft die Regie die Sichtlinie zum Auto entlang seines Wegs - mit der Kollisionsabfrage des Spiels (Wände, Brücken, Leitplanken, 0x43F000; Felswände und Tunneldecken, die keine Kollision haben, sieht sie nicht) und dem Straßenkorridor aus dem KI-Fahrpfad - und nimmt den besten Platz. Verliert eine Kamera das Auto, wird früher geschnitten. Aus = Platzierung wie in v0.20.",
-               "Cameras stand inside the road edge instead of behind it, camera cars stay on the road and pull in front of walls. Before each shot the director checks the line of sight to the car along its way - with the game's own collision query (walls, bridges, terrain, 0x43F000) and the road corridor from the AI driving path - and takes the best spot. If a camera loses the car, it cuts earlier. Off = placement as in v0.20."));
+             L("Die Kamera sucht sich Plätze an der Straße, die dein Auto gleich entlangfährt. Hat die Strecke dort keine Straßenfläche, liegt der Platz zu hoch oder steht etwas im Weg, nimmt sie eine andere Einstellung. Aus = freiere Plätze, landet aber öfter in Felsen oder Häusern.",
+                 "The camera looks for spots along the road your car is about to drive. If there is no road surface, the spot is too high or something is in the way, it picks another shot. Off = freer spots, but it ends up in rocks or houses more often."));
     m.Toggle(L("Protokoll (zum Abstimmen)", "Log (for tuning)"), cinema::cfg.log,
              (std::string(L("Schreibt pro Einstellung eine Zeile: Art, Länge, Schnittgrund, Abstand, wie mittig das Auto war, Anteil außerhalb des Bilds, Kamera neben der Straße, Sicht, steilster Blick, FOV und die Detailstufe des Autos. Datei: ",
                             "Writes one line per shot: type, length, reason for the cut, distance, how centred the car was, share out of the picture, camera beside the road, sight, steepest angle, FOV and the car's detail level. File: ")) +
@@ -3342,13 +3447,12 @@ void ReplayPage(Menu& m) {
                  "The replay keeps comparing your car's position with the recording and stops at the slightest difference."));
 
     if (!ri.controls) {
-        m.Section(L("ANSEHEN", "WATCH"));
         static double armT = -10.0;
         replay::Why w = replay::CanWatch();
         bool armed = util::Seconds() - armT < 4.0;
         if (m.Action(armed ? L("Sicher? Nochmal drücken", "Sure? Press again") : L("Replay ansehen", "Watch replay"),
-                     L("Spielt das laufende Rennen von Anfang an ab - mit dem Replay-Player des Spiels (Ergebnis 0x12): Strecke zurücksetzen, deine aufgezeichneten Eingaben neu simulieren. Das Rennen wird dabei verlassen und zählt nicht. Am Ende kommt der Rennende-Dialog.",
-                       "Plays the current race from the start - with the game's replay player (result 0x12): the track is reset and your recorded inputs are simulated again. The race is left and does not count. At the end comes the end-of-race dialog."),
+                     L("Spielt das laufende Rennen von Anfang an ab - mit dem Replay-Player des Spiels: Strecke zurücksetzen, deine aufgezeichneten Eingaben neu simulieren. Das Rennen wird dabei verlassen und zählt nicht. Am Ende kommt der Rennende-Dialog.",
+                       "Plays the current race from the start - with the game's replay player: the track is reset and your recorded inputs are simulated again. The race is left and does not count. At the end comes the end-of-race dialog."),
                      w == replay::OK ? nullptr : replay::WhyText(w, de))) {
             if (w != replay::OK) {
                 m.Notify(replay::WhyText(w, de));
@@ -3363,7 +3467,6 @@ void ReplayPage(Menu& m) {
             }
         }
     } else {
-        m.Section(L("STEUERUNG", "CONTROLS"));
         if (m.Action(ri.paused ? L("Weiter", "Resume") : L("Pause", "Pause"), L("Die Pause des Replay-Players (Leertaste).", "The replay player's pause (space).")))
             replay::TogglePause();
         static const char* const kSpeeds[] = {"0.125x", "0.25x", "0.5x", "1x", "2x", "4x"};
@@ -3377,7 +3480,6 @@ void ReplayPage(Menu& m) {
                L("Die Freecam (F7) geht im Replay auch.", "The freecam (F7) works in replays too."));
     }
 
-    m.Section(L("NACH DEM RENNEN", "AFTER THE RACE"));
     if (m.Toggle(L("Replay automatisch wie auf PS2", "Replay automatically like on PS2"), replay::afterRace,
                  L("Nach den Ergebnissen (und dem Speichern des Spiels) läuft das Rennen einmal als Replay mit dem Replay-Player des Spiels, danach kommt wie gewohnt der Rennende-Dialog. Esc beendet es früher. Nur offline mit einem Spieler.",
                    "After the results (and the game's save) the race plays once as a replay with the game's replay player, then the end-of-race dialog comes as usual. Esc ends it early. Offline single player only.")))
@@ -3386,10 +3488,9 @@ void ReplayPage(Menu& m) {
                                       L("Die Kino-Kamera (mit deinen Einstellungen) übernimmt im automatischen Replay.", "The cinema camera (with your settings) takes over in the automatic replay.")))
         SaveSettings();
 
-    m.Section(L("PAUSEMENÜ", "PAUSE MENU"));
     if (m.Toggle(L("Versteckter Knopf „Zum Replay“", "Hidden \"Quit To Replay\" button"), replay::pauseReplayButton,
-                 L("Das Pausemenü des Spiels hat einen fertigen Knopf „Quit To Replay“ (Text in allen Sprachen vorhanden), den die Entwickler versteckt und gesperrt haben - er lag genau auf „Rennen verlassen“. An = die Knöpfe rücken zusammen, der Knopf bekommt eine eigene Zeile über „Zurück zu Windows“ und das Spiel gibt ihn selbst nach 30 s Rennzeit frei. Er führt über die Rückfrage des Spiels direkt ins Replay. Dem Knopf fehlten im Layout Text und Leuchtbalken - das Menü ergänzt sie beim Laden der Rennoberfläche. Wirkt ab dem nächsten Rennstart.",
-                   "The game's pause menu has a finished \"Quit To Replay\" button (text present in every language) that the developers hid and locked - it lay right on top of \"Quit Race\". On = the buttons move closer, the button gets its own row above \"Quit to Windows\" and the game itself enables it after 30 s of race time. It goes through the game's confirmation straight into the replay. The button had no text or glow in its layout - the menu adds them when the race interface loads. Takes effect from the next race start.")))
+                 L("Im Pausemenü des Spiels steckt ein fertiger Knopf „Quit To Replay“, den die Entwickler versteckt haben. An = er bekommt eine eigene Zeile und führt mitten im Rennen direkt ins Replay. Das Spiel gibt ihn nach 30 s Rennzeit frei. Wirkt ab dem nächsten Rennstart.",
+                 "The game's pause menu has a finished \"Quit To Replay\" button that the developers hid. On = it gets its own row and takes you straight into the replay in the middle of a race. The game enables it after 30 s of race time. Takes effect from the next race start.")))
         SaveSettings();
     if (!replay::PauseButtonActive() && replay::pauseReplayButton)
         m.Info("Status", L("Hook nicht aktiv (siehe Log)", "hook not active (see log)"));
@@ -3398,7 +3499,7 @@ void ReplayPage(Menu& m) {
     m.Info(L("Macht Replays kaputt", "Breaks replays"), L("Teleport, Boost, Physik", "teleport, boost, physics"),
            L("Alles, was dein Auto nicht über Lenkung, Gas und Bremse bewegt, fehlt in der Aufnahme: Teleport, Boost, Sprung, Live-Tuning, Schwerkraft, Autotausch, Verkehrsdichte, Cops an/aus, Reparieren. Das Replay bricht dann an dieser Stelle ab.",
              "Anything that moves your car other than steering, throttle and brake is missing from the recording: teleport, boost, jump, live tuning, gravity, car swaps, traffic density, cops on/off, repairs. The replay then stops at that point."));
-    m.Info(L("Stört nicht", "Safe"), L("Freecam, HUD, Kinobalken, Autopilot", "freecam, HUD, cinema bars, autopilot"),
+    m.Info(L("Stört nicht", "Safe"), L("Freecam, HUD, Autopilot", "freecam, HUD, cinema bars, autopilot"),
            L("Nur Bild oder über die normalen Eingaben - der Autopilot fährt über Lenkung, Gas und Bremse und wird mit aufgenommen. Festgefahren drückt er die Reset-Taste des Spiels (auch in der Aufnahme), seine Automatik-Umschaltung spielt das Replay an derselben Stelle nach.",
              "Picture only or through the normal inputs - the autopilot drives with steering, throttle and brake and is recorded too. When stuck it presses the game's reset key (recorded as well); the replay repeats its switch to the automatic gearbox at the same point."));
     m.Info(L("Bricht es ab", "If it stops"), L("Meldung mit Ursache", "message with the cause"),
@@ -3406,117 +3507,23 @@ void ReplayPage(Menu& m) {
              "If a replay stops early, the screen says when and why - with the last menu change before it (e.g. teleport at 2:12)."));
 }
 
-void CameraPage(Menu& m) {
-    m.Title(L("KAMERA", "CAMERA"));
-    uintptr_t me = game::PlayerCar();
-    if (!me) {
-        m.Info("Status", L("kein Rennen aktiv", "no race running"));
-        return;
-    }
-    m.Sub(L("Kino-Kamera", "Cinema camera"), CinemaPage,
-          L("Wie eine TV-Übertragung: Kameras stehen neben der Straße, folgen dem Auto beim Vorbeifahren und schneiden zur nächsten. Platziert wie die Sprungkamera des Spiels. Mit Autopilot für Trailer, auch im Replay.",
-            "Like a TV broadcast: cameras stand beside the road, follow the car as it passes and cut to the next one. Placed like the game's jump camera. With the autopilot for trailers, also in replays."),
-          cinema::Active() ? L("läuft", "running") : nullptr);
-    m.Section("FREECAM");
-    bool fc = g_freecam;
-    if (m.Toggle("Freecam", fc,
-                 F(L("Freie Kamera. Bei geschlossenem Menü: WASD fliegen, Leertaste/R hoch, C/F runter, Q/E rollen, Mausrad oder Bild auf/ab zoomen, Pfeiltasten oder rechte Maustaste + Maus umsehen, 1-5 gespeicherte Position (Strg + 1-5 speichern), Shift schnell, Strg langsam, +/- Tempo. Pad: linker Stick fliegen, rechter Stick umsehen, RT/LT hoch/runter, RB/LB schnell/langsam, Steuerkreuz hoch/runter zoomen, links/rechts rollen. An/aus: %s oder RB + rechts. Dein Auto bekommt solange keine Tastatureingaben.",
-                     "Free camera. With the menu closed: WASD fly, Space/R up, C/F down, Q/E roll, mouse wheel or Page Up/Down zoom, arrow keys or right mouse button + mouse look, 1-5 saved position (Ctrl + 1-5 saves), Shift fast, Ctrl slow, +/- speed. Pad: left stick fly, right stick look, RT/LT up/down, RB/LB fast/slow, D-pad up/down zoom, left/right roll. On/off: %s or RB + right. Your car gets no keyboard input meanwhile."),
-                   KeyName(S.freecamVk).c_str()).c_str()))
-        ToggleFreecam(m);
-    {
-        bool hc = g_heliCam;
-        float tmp[3];
-        if (m.Toggle(L("Kamera aus dem Hubschrauber", "Camera from the helicopter"), hc,
-                     L("Die Freecam hängt unter dem echten Polizeihubschrauber und hält dein Auto im Bild, mit Zoom wie eine Bordkamera. Geht nur, solange einer fliegt - unter Polizei → Einsatz anfordern.",
-                       "The freecam hangs under the real police helicopter and keeps your car in the picture, zoomed like an onboard camera. Only while one is flying - request one under Police → Dispatch."))) {
-            if (!hc) {
-                g_heliCam = false;
-                StopFreecam();
-            } else if (!game::HeliPos(tmp)) {
-                m.Notify(L("Kein Hubschrauber in der Luft", "No helicopter in the air"));
-            } else if (StartFreecam()) {
-                g_heliCam = true, g_heliAimSet = false;
-            }
+// ---- camera page, in sections
+void SpectateSection(Menu& m, uintptr_t me) {
+    m.Section(L("ZUSCHAUEN", "SPECTATE"), L("Einem anderen Auto folgen oder aus dem Polizeihubschrauber zusehen.", "Follow another car or watch from the police helicopter."));
+    bool hc = g_heliCam;
+    float tmp[3];
+    if (m.Toggle(L("Aus dem Hubschrauber", "From the helicopter"), hc,
+                 L("Die Kamera hängt unter dem echten Polizeihubschrauber und hält dein Auto im Bild. Geht nur, solange einer fliegt - ruf ihn unter Polizei → Einsatz.",
+                   "The camera hangs under the real police helicopter and keeps your car in the picture. Only while one is flying - call it under Police → Dispatch."))) {
+        if (!hc) {
+            g_heliCam = false;
+            StopFreecam();
+        } else if (!game::HeliPos(tmp)) {
+            m.Notify(L("Kein Hubschrauber in der Luft", "No helicopter in the air"));
+        } else if (StartFreecam()) {
+            g_heliCam = true, g_heliAimSet = false;
         }
     }
-    m.Float(L("Tempo", "Speed"), g_fcSpeed, 1.0f, 500.0f, 5.0f, "%.0f m/s", L("Grundtempo; Shift x4, Strg x0,25.", "Base speed; Shift x4, Ctrl x0.25."));
-    m.Float(L("Sichtfeld (FOV)", "Field of view (FOV)"), g_fcFov, 10.0f, 120.0f, 5.0f, "%.0f°");
-    m.Float(L("Rollwinkel", "Roll angle"), g_fcRoll, -180.0f, 180.0f, 5.0f, "%.0f°",
-            L("Kippt die Kamera um die Blickrichtung. Bei geschlossenem Menü: Q / E, Pad: Steuerkreuz links/rechts.", "Tilts the camera around the view direction. With the menu closed: Q / E, pad: D-pad left/right."));
-    m.Float(L("Nahgrenze (Near-Clip)", "Near clip"), g_fcNear, 0.02f, 5.0f, 0.02f, "%.2f m",
-            F(L("Alles, was näher an der Kamera ist, wird weggeschnitten. Klein = ins Cockpit fliegen ohne dass Seiten verschwinden; zu klein kann bei weit entfernten Flächen flimmern. Spielkamera: %.2f m.",
-                "Anything closer to the camera is cut away. Small = fly into the cockpit without sides vanishing; too small can make distant surfaces flicker. Game camera: %.2f m."),
-              g_fcGameNear).c_str());
-    m.Toggle(L("Zeit anhalten (Fotomodus)", "Freeze time (photo mode)"), g_fcFreeze,
-             L("Die Simulation steht, solange die Freecam an ist.", "The simulation stands still while the freecam is on."));
-    if (g_freecam) {
-        float wp[3];
-        FcWorldPos(wp);
-        m.Info(L("Position", "Position"), F("X %.0f  Y %.0f  Z %.0f%s", wp[0], wp[1], wp[2], g_ccCar ? L(" · am Auto", " · on the car") : "").c_str(),
-               L("Die Strecke wird nur rund um dein Auto geladen - weit weg fliegst du ins Leere.",
-                 "The track is only loaded around your car - far away you fly into the void."));
-        if (m.Action(L("Zurück zur Spielkamera", "Back to the game camera"), L("Setzt die Freecam dorthin, wo die normale Kamera gerade ist.", "Moves the freecam to where the normal camera is.")))
-        { PathStop(); FcFromGameCamera(); g_fcRoll = 0.0f; g_ccOrbit = 0.0f; }
-        if (m.Action(L("Mein Auto hierher setzen", "Put my car here"),
-                     L("Setzt dein Auto unter die Freecam auf die Straße (Bodenabfrage von oben). Geht nur, wo ein Streckenabschnitt geladen ist.",
-                       "Puts your car on the road below the freecam (ground query from above). Only works where a track section is loaded."))) {
-            game::Placement p;
-            float wp[3];
-            if (FcWorldPos(wp) && game::GetPlacement(me, p)) {
-                p.pos[0] = wp[0], p.pos[2] = wp[2];
-                m.Notify(WarpText(game::WarpCar(me, p, true, -1, 1.0f, true)));
-            }
-        }
-    }
-
-    m.Section(L("KAMERAPOSITIONEN", "CAMERA POSITIONS"));
-    LoadCamSlots();
-    m.Int(L("Speicherplatz", "Slot"), g_camSlotSel, 1, kCamSlots, 1, "%d",
-          L("Bei geschlossenem Menü in der Freecam: Taste 1-5 springt zur Position, Strg + 1-5 speichert.",
-            "With the menu closed in the freecam: keys 1-5 jump to the position, Ctrl + 1-5 saves."));
-    {
-        const CamSlot& c = g_camSlots[g_camSlotSel - 1];
-        std::string v = !c.used ? L("leer", "empty")
-                        : F(L("Strecke %d%s · FOV %.0f°", "track %d%s · FOV %.0f°"), c.track,
-                            c.track == game::TrackIndex() ? L(" (diese)", " (this one)") : "", c.fov);
-        m.Info(L("Inhalt", "Contents"), v.c_str());
-        if (m.Action(L("Position laden", "Load position"), L("Schaltet die Freecam ein und springt dorthin.", "Turns the freecam on and jumps there.")))
-            m.Notify("%s", CamSlotText(CamSlotLoad(g_camSlotSel - 1)));
-        if (m.Action(L("Aktuelle Position speichern", "Save current position"),
-                     L("Speichert Freecam-Position, Blickrichtung, FOV und Rollwinkel in HP2Menu.ini.", "Saves freecam position, view direction, FOV and roll in HP2Menu.ini.")))
-            m.Notify(CamSlotSave(g_camSlotSel - 1) ? L("Gespeichert", "Saved") : L("Erst die Freecam einschalten", "Turn the freecam on first"));
-    }
-
-    m.Section("SCREENSHOT");
-    if (m.Action(F(L("Screenshot aufnehmen (%s)", "Take screenshot (%s)"), KeyName(S.shotVk).c_str()).c_str(),
-                 L("Speichert das nächste Bild als PNG in voller Auflösung - ohne dieses Menü und seine Meldungen. Das Spiel-HUD ist drauf, solange es nicht ausgeblendet ist. Pad: RB + Steuerkreuz runter.",
-                   "Saves the next frame as a full-resolution PNG - without this menu and its messages. The game HUD is in it unless hidden. Pad: RB + D-pad down.")))
-        shot::Request(S.shotMenu);
-    if (m.Toggle(L("Mit Menü", "Include the menu"), S.shotMenu,
-                 L("Der Screenshot zeigt auch dieses Menü, seine Meldungen und Anzeigen - für Bilder, die das Menü zeigen. Windows-Ausschnitte (Win+Umschalt+S) gehen im Vollbild nicht.",
-                   "The screenshot also shows this menu, its messages and panels - for pictures of the menu itself. Windows snips (Win+Shift+S) do not work in full screen.")))
-        SaveSettings();
-    m.Info(L("Ordner", "Folder"), shot::Folder().c_str());
-    if (m.Action(L("Ordner öffnen", "Open folder"), L("Öffnet den Screenshot-Ordner im Explorer (das Spiel geht dabei in den Hintergrund).", "Opens the screenshot folder in Explorer (the game goes to the background).")))
-        shot::OpenFolder();
-
-    m.Section(L("REGIE", "DIRECTOR"));
-    m.Sub(L("Auto-Kamera", "Car camera"), CarCamPage,
-          L("Kamera fest am Auto: Verfolger, Rad, Front, Seite, Dach, Heli, Kreisen - oder jede Freecam-Position anheften.",
-            "Camera stuck to the car: chase, wheel, front, side, roof, heli, orbit - or attach any freecam spot."),
-          g_freecam && g_ccCar ? CcName(g_ccMode) : nullptr);
-    m.Sub(L("Kamerafahrt", "Camera path"), PathPage,
-          L("Keyframes setzen und die Kamera weich hindurchfliegen lassen - für Trailer-Shots.", "Set keyframes and let the camera glide through them - for trailer shots."),
-          g_pathPlay ? L("läuft", "running") : g_path.keys.empty() ? nullptr : F("%d", (int)g_path.keys.size()).c_str());
-    m.Toggle(L("HUD ausblenden", "Hide HUD"), g_hideHud,
-             L("Blendet Tacho, Karte, Rundenzeit und Co. des Spiels aus - und die Statuszeilen dieses Menüs. Für saubere Screenshots mit der Freecam.",
-               "Hides the game's speedometer, map, lap times etc. - and this menu's status lines. For clean freecam screenshots."));
-    m.Toggle(L("Kinobalken", "Cinema bars"), g_letterbox,
-             L("Schaltet die Letterbox-Balken des Spiels ein (das Widget, das es selbst für Zwischensequenzen benutzt).",
-               "Turns on the game's own letterbox bars (the widget it uses for cutscenes)."));
-
-    m.Section(L("ZUSCHAUEN", "SPECTATE"));
     std::string target = g_spectate >= 0 ? CarLabel(g_spectate) : L("dir", "you");
     m.Info(L("Kamera folgt", "Camera follows"), target.c_str());
     if (g_spectate >= 0 && m.Action(L("Kamera zurück zu mir", "Camera back to me"))) StopSpectating();
@@ -3536,6 +3543,119 @@ void CameraPage(Menu& m) {
         }
     }
     if (!shown) m.Info(L("Autos", "Cars"), L("keine anderen aktiv", "no others active"));
+}
+
+void CamPositionsSection(Menu& m) {
+    m.Section(L("Gespeicherte Positionen", "SAVED POSITIONS"));
+    LoadCamSlots();
+    m.Int(L("Speicherplatz", "Slot"), g_camSlotSel, 1, kCamSlots, 1, "%d",
+          L("Beim Fliegen: Taste 1-5 springt zur Position, Strg + 1-5 speichert.", "While flying: keys 1-5 jump to the position, Ctrl + 1-5 saves."));
+    const CamSlot& c = g_camSlots[g_camSlotSel - 1];
+    std::string v = !c.used ? L("leer", "empty")
+                    : F(L("Strecke %d%s · FOV %.0f°", "track %d%s · FOV %.0f°"), c.track, c.track == game::TrackIndex() ? L(" (diese)", " (this one)") : "", c.fov);
+    m.Info(L("Inhalt", "Contents"), v.c_str());
+    if (m.Action(L("Position laden", "Load position"), L("Schaltet die Freecam ein und springt dorthin.", "Turns the freecam on and jumps there.")))
+        m.Notify("%s", CamSlotText(CamSlotLoad(g_camSlotSel - 1)));
+    if (m.Action(L("Aktuelle Position speichern", "Save current position"), L("Speichert Position, Blickrichtung, Zoom und Rollwinkel.", "Saves position, view direction, zoom and roll.")))
+        m.Notify(CamSlotSave(g_camSlotSel - 1) ? L("Gespeichert", "Saved") : L("Erst die Freecam einschalten", "Turn the freecam on first"));
+}
+
+void FreecamSection(Menu& m, uintptr_t me) {
+    m.Section(L("Freecam anpassen", "FREECAM CONTROLS"));
+    m.Float(L("Flugtempo", "Flying speed"), g_fcSpeed, 1.0f, 500.0f, 5.0f, "%.0f m/s", L("Beim Fliegen: + und - ändern das Tempo, Shift ist viermal so schnell, Strg ein Viertel.", "While flying: + and - change the speed, Shift is four times as fast, Ctrl a quarter."));
+    m.Float(L("Blickwinkel (FOV)", "Field of view (FOV)"), g_fcFov, 10.0f, 120.0f, 5.0f, "%.0f°", L("Klein = Tele, groß = Weitwinkel. Beim Fliegen: Mausrad.", "Small = long lens, large = wide angle. While flying: mouse wheel."));
+    m.Float(L("Rollwinkel", "Roll angle"), g_fcRoll, -180.0f, 180.0f, 5.0f, "%.0f°", L("Kippt das Bild. Beim Fliegen: Q / E, Pad: Steuerkreuz links/rechts.", "Tilts the picture. While flying: Q / E, pad: D-pad left/right."));
+    m.Float(L("Nahgrenze", "Near clip"), g_fcNear, 0.02f, 5.0f, 0.02f, "%.2f m",
+            F(L("Alles, was näher an der Kamera ist, wird weggeschnitten. Klein = bis ins Cockpit fliegen; zu klein lässt weit entfernte Flächen flimmern. Spielkamera: %.2f m.",
+                "Anything closer to the camera is cut away. Small = fly right into the cockpit; too small makes distant surfaces flicker. Game camera: %.2f m."),
+              g_fcGameNear).c_str());
+    if (g_freecam) {
+        float wp[3];
+        FcWorldPos(wp);
+        m.Info(L("Position", "Position"), F("%.0f / %.0f / %.0f%s", wp[0], wp[1], wp[2], g_ccCar ? L(" · am Auto", " · on the car") : "").c_str(),
+               L("X, Y (Höhe) und Z. Die Strecke wird nur rund um dein Auto geladen - weit weg fliegst du ins Leere.",
+                 "X, Y (height) and Z. The track is only loaded around your car - far away you fly into the void."));
+        if (m.Action(L("Zurück zur Spielkamera", "Back to the game camera"), L("Setzt die Freecam dorthin, wo die normale Kamera gerade ist.", "Moves the freecam to where the normal camera is.")))
+        { PathStop(); FcFromGameCamera(); g_fcRoll = 0.0f; g_ccOrbit = 0.0f; }
+        if (m.Action(L("Mein Auto hierher setzen", "Put my car here"),
+                     L("Setzt dein Auto unter die Kamera auf die Straße. Geht nur, wo ein Streckenabschnitt geladen ist.", "Puts your car on the road below the camera. Only works where a track section is loaded."))) {
+            game::Placement p;
+            float wp2[3];
+            if (FcWorldPos(wp2) && game::GetPlacement(me, p)) {
+                p.pos[0] = wp2[0], p.pos[2] = wp2[2];
+                m.Notify(WarpText(game::WarpCar(me, p, true, -1, 1.0f, true)));
+            }
+        }
+    }
+}
+
+void PhotoSettingsSection(Menu& m) {
+    m.Section(L("FOTO-EINSTELLUNGEN", "PHOTO SETTINGS"));
+    const char* modes[] = {L("Fotomodus", "photo mode"), L("nur Freecam", "freecam only")};
+    bool ch = m.List(F(L("Taste %s startet", "Key %s starts"), KeyName(S.freecamVk).c_str()).c_str(), g_f7Mode, modes, 2,
+                     L("Fotomodus = Kamera plus alles, was hier unten an ist. Nur Freecam = nur die Kamera, der Rest bleibt, wie er ist. Pad: RB + Steuerkreuz rechts.",
+                       "Photo mode = the camera plus everything switched on below. Freecam only = just the camera, the rest stays as it is. Pad: RB + D-pad right."));
+    ch |= m.Toggle(L("Fotomodus: HUD aus", "Photo mode: hide HUD"), g_photoHud);
+    ch |= m.Toggle(L("Fotomodus: Kinobalken", "Photo mode: cinema bars"), g_photoBars);
+    ch |= m.Toggle(L("Fotomodus: Zeit anhalten", "Photo mode: freeze time"), g_photoTime);
+    ch |= m.Toggle(L("Screenshot mit Menü", "Menu in screenshots"), S.shotMenu,
+                   L("Der Screenshot zeigt auch dieses Menü und seine Anzeigen - für Bilder vom Menü selbst.", "The screenshot also shows this menu and its panels - for pictures of the menu itself."));
+    if (ch) SaveSettings();
+    if (m.Action(L("Screenshot-Ordner öffnen", "Open screenshot folder"), (shot::Folder() + L("\nDas Spiel geht dabei in den Hintergrund.", "\nThe game goes to the background.")).c_str()))
+        shot::OpenFolder();
+}
+
+void CameraPage(Menu& m) {
+    m.Title(L("KAMERA & FOTO", "CAMERA & PHOTO"));
+    uintptr_t me = game::PlayerCar();
+    if (!me) {
+        m.Info("Status", L("kein Rennen aktiv", "no race running"), L("Die Kameras gibt es nur im Rennen und im Replay.", "The cameras only exist in a race and in a replay."));
+        PhotoSettingsSection(m);
+        return;
+    }
+    std::string key = " (" + KeyName(S.freecamVk) + ")";
+    bool ph = g_photo;
+    if (m.Toggle((std::string(L("Fotomodus", "Photo mode")) + (g_f7Mode == 0 ? key : "")).c_str(), ph,
+                 F(L("Ein Druck für saubere Bilder: Freecam an, HUD aus, Kinobalken an, die Zeit steht. Beim Ausschalten ist alles wieder wie vorher. Beim Fliegen: H HUD, B Balken, T Zeit, %s Bild. Pad: X, Y, B, A. Was dazugehört, stellst du unter Foto-Einstellungen ein.",
+                     "One press for clean pictures: freecam on, HUD off, cinema bars on, time stands still. Switching it off puts everything back. While flying: H HUD, B bars, T time, %s picture. Pad: X, Y, B, A. Pick what belongs to it under Photo Settings."),
+                   KeyName(S.shotVk).c_str()).c_str()))
+        TogglePhoto(m);
+    bool fc = g_freecam && !g_photo;
+    if (m.Toggle((std::string("Freecam") + (g_f7Mode == 1 ? key : "")).c_str(), fc,
+                 L("Nur die freie Kamera, sonst ändert sich nichts. Bei geschlossenem Menü: WASD fliegen, Leertaste/C hoch/runter, rechte Maustaste oder Pfeile umsehen, Mausrad zoomen, Q/E rollen, Shift schnell, Strg langsam. Pad: Sticks fliegen und umsehen, RT/LT hoch/runter, Steuerkreuz zoomen und rollen.",
+                   "Just the free camera, nothing else changes. With the menu closed: WASD fly, Space/C up/down, right mouse button or arrows look, wheel zoom, Q/E roll, Shift fast, Ctrl slow. Pad: sticks fly and look, RT/LT up/down, D-pad zoom and roll."))) {
+        if (g_photo) PhotoRestore();  // photo mode -> plain freecam: the camera keeps flying
+        else ToggleFreecam(m);
+    }
+    m.Sub(L("Kino-Kamera", "Cinema camera"), CinemaPage,
+          L("Wie eine TV-Übertragung: Kameras stehen neben der Straße, folgen dem Auto und schneiden zur nächsten. Auch im Replay.",
+            "Like a TV broadcast: cameras stand beside the road, follow the car and cut to the next one. Also in replays."),
+          cinema::Active() ? L("läuft", "running") : nullptr);
+    m.Sub(L("Auto-Kamera", "Car camera"), CarCamPage,
+          L("Kamera fest am Auto: Verfolger, Rad, Front, Seite, Dach, Heli, Kreisen - oder jede Freecam-Position anheften.",
+            "Camera stuck to the car: chase, wheel, front, side, roof, heli, orbit - or attach any freecam spot."),
+          g_freecam && g_ccCar ? CcName(g_ccMode) : nullptr);
+    m.Sub(L("Kamerafahrt", "Camera path"), PathPage,
+          L("Keyframes setzen und die Kamera weich hindurchfliegen lassen - für Trailer-Shots.", "Set keyframes and let the camera glide through them - for trailer shots."),
+          g_pathPlay ? L("läuft", "running") : g_path.keys.empty() ? nullptr : F("%d", (int)g_path.keys.size()).c_str());
+    m.Toggle(L("HUD ausblenden (H)", "Hide HUD (H)"), g_hideHud,
+             L("Blendet Tacho, Karte und Rundenzeit des Spiels aus und die Statuszeilen dieses Menüs. Die Taste H gilt beim Fliegen.",
+               "Hides the game's speedometer, map and lap times and this menu's status lines. The H key works while flying."));
+    m.Toggle(L("Kinobalken (B)", "Cinema bars (B)"), g_letterbox,
+             L("Die schwarzen Balken des Spiels aus seinen Zwischensequenzen. Die Taste B gilt beim Fliegen.", "The game's own black bars from its cutscenes. The B key works while flying."));
+    bool fz = TimeFrozen();
+    if (m.Toggle(L("Zeit anhalten (T)", "Freeze time (T)"), fz,
+                 L("Alles steht still, solange die Freecam fliegt. Im Replay hält es die Wiedergabe an. Die Taste T gilt beim Fliegen.",
+                   "Everything stands still while the freecam is flying. In a replay it pauses the playback. The T key works while flying.")))
+        FreezeTime(fz);
+    if (m.Action(F(L("Screenshot (%s)", "Screenshot (%s)"), KeyName(S.shotVk).c_str()).c_str(),
+                 L("Speichert das nächste Bild als PNG in voller Auflösung, ohne dieses Menü. Pad: RB + Steuerkreuz runter.",
+                   "Saves the next frame as a full-resolution PNG, without this menu. Pad: RB + D-pad down.")))
+        shot::Request(S.shotMenu);
+    SpectateSection(m, me);
+    CamPositionsSection(m);
+    FreecamSection(m, me);
+    PhotoSettingsSection(m);
 }
 
 // ------------------------------------------------------------------------------ profile
@@ -3682,8 +3802,8 @@ void ProfilePage(Menu& m) {
     {
         bool v = game::GetArg(game::ARG_OPENTREE);
         if (m.Toggle(L("Alle Karriere-Events spielbar", "All career events playable"), v,
-                     L("Der Entwickler-Schalter -opentree des Spiels: Der Event-Dialog der Karriere (0x498240) startet dann auch gesperrte Events, statt „gesperrt“ zu melden. Am Profil ändert sich nichts - wer gewinnt, schaltet ganz normal frei. Bleibt gespeichert.",
-                       "The game's developer switch -opentree: the career event dialog (0x498240) then starts locked events too instead of saying \"locked\". The profile itself is not changed - winning unlocks things as usual. Stays saved."))) {
+                     L("Der Entwickler-Schalter -opentree des Spiels: Der Event-Dialog der Karriere startet dann auch gesperrte Events, statt „gesperrt“ zu melden. Am Profil ändert sich nichts - wer gewinnt, schaltet ganz normal frei. Bleibt gespeichert.",
+                       "The game's developer switch -opentree: the career event dialog then starts locked events too instead of saying \"locked\". The profile itself is not changed - winning unlocks things as usual. Stays saved."))) {
             game::SetArg(game::ARG_OPENTREE, v);
             g_openTree = v;
             SaveSettings();
@@ -3873,8 +3993,8 @@ void GaragePage(Menu& m) {
         return;
     }
     m.Toggle(L("Cop-Fahrer in allen Autos", "Cop driver in every car"), g_copDriver,
-             L("Im Cockpit sitzt der Polizist statt des Rennfahrers (VehicleModel::CreateDriver 0x42B7D2). Gilt für Autos, die danach gebaut werden.",
-               "The police officer sits in the cockpit instead of the racer (VehicleModel::CreateDriver 0x42B7D2). Applies to cars built afterwards."));
+             L("Im Cockpit sitzt der Polizist statt des Rennfahrers. Gilt für Autos, die danach gebaut werden.",
+               "The police officer sits in the cockpit instead of the racer. Applies to cars built afterwards."));
     m.Section(L("DEIN AUTO", "YOUR CAR"));
     if (ModelList(m, L("Auto", "Car"), g_myModel, count, true,
                   L("Jedes Auto aus cars.ini - auch Verkehrsautos wie Bus oder Taxi (experimentell, die haben nur car.ini).",
@@ -4351,27 +4471,14 @@ void CopsPage(Menu& m) {
                  "Phase, pursuit level (1-5) and remaining escape countdown. Below 20 % the countdown holds while a cop threatens you."));
     }
     if (!any) m.Info(L("Verfolgung", "Pursuit"), L("keine aktiv", "none active"));
-    m.Section(L("SCHUTZ", "PROTECTION"));
-    m.Toggle(L("Cops einfrieren", "Freeze cops"), g_freezeCopsOn,
-             L("Der versteckte Schalter freezeCops: Cops erkennen dich nicht mehr und bleiben passiv. Das Spiel hält damit auch die Gegner an - das Menü patcht diese Abfrage für Gegner weg, sie fahren weiter.",
-               "The hidden switch freezeCops: cops no longer detect you and stay passive. The game also stops racers with it - the menu patches that check out for racers, they keep driving."));
     {
-        static const char* const kBustDe[] = {"normal", "Balken ohne Festnahme", "unmöglich"};
-        static const char* const kBustEn[] = {"normal", "bar but no bust", "impossible"};
-        m.List(L("Festnahme", "Busts"), g_bustMode, S.lang == 1 ? kBustDe : kBustEn, 3,
-               L("Normal: Cops können dich verhaften. Balken ohne Festnahme: der Busted-Balken läuft voll, die Festnahme bleibt aber aus (Patch 0x4AC2E4) und die Verfolgung geht weiter - gut für Filmszenen. Unmöglich: Festnahme-Radius 0, der Balken startet gar nicht.",
-                 "Normal: cops can bust you. Bar but no bust: the busted bar fills up but the arrest never happens (patch 0x4AC2E4) and the pursuit goes on - nice for film shots. Impossible: bust radius 0, the bar never starts."));
+        static const char* const kDe[] = {"wie im Spiel", "Probefahrt", "auch Einzelrennen"};
+        static const char* const kEn[] = {"as in the game", "Free Run", "single races too"};
+        if (m.List(L("Cops in anderen Modi", "Cops in modes without"), S.copsMode, S.lang == 1 ? kDe : kEn, 3,
+                   L("Das Spiel stellt dann beim Rennstart seine normale Polizei bereit: 6 Streifen und 2 Wagen für Sperren, mit Radar, Verfolgungen und Funk. Gilt ab dem nächsten Rennstart. In Einzelrennen fahren dafür höchstens 5 Gegner mit, wie in jedem Rennen mit Polizei.",
+                     "The game then sets up its normal police at race start: 6 patrol cars and 2 for roadblocks, with radar, pursuits and radio. Applies from the next race start. Single races then have at most 5 opponents, like every race with police.")))
+            SaveSettings();
     }
-    m.Toggle(L("Radar ignoriert dich", "Radar ignores you"), g_radarRev.active,
-             L("Die Radarfalle löst nicht mehr wegen Tempo aus (Grenzen 60 / -15 mph ausgehebelt).", "Speed traps no longer trigger on speed (60 / -15 mph limits disabled)."));
-    g_radarFwd.active = g_radarRev.active;
-    m.Toggle(L("Nagelbänder wirkungslos", "Spike strips harmless"), g_noSpikes,
-             L("Patcht den Reifentest für dein Auto weg (Aufruf 0x4C14D2). Schon platte Reifen repariert 'Reparieren' unter Fahrzeug.",
-               "Patches out the tyre check for your car (call at 0x4C14D2). Tyres that are already flat: use 'Repair' under Vehicle."));
-    m.Toggle(L("Hubschrauber wirft nichts", "Helicopter drops nothing"), g_heliNoBarrels,
-             L("Der Hubschrauber fliegt und verfolgt weiter, wirft aber keine Fässer mehr (Aufruf 0x4B1AE2).",
-               "The helicopter still flies and chases you but no longer drops barrels (call at 0x4B1AE2)."));
-
     m.Section(L("EINSATZ", "DISPATCH"));
     if (m.Action(L("Alles auf Anschlag", "Everything at once"),
                  L("Verfolgung (falls noch keine läuft) auf Stufe 5, zwei Mal Verstärkung, Sperre mit 2 Wagen + Nagelband und der Hubschrauber - nacheinander in gut 4 Sekunden, weil das Spiel jede Anforderung erst annimmt, wenn die vorige läuft. Was nicht mehr frei ist, fällt weg.",
@@ -4381,37 +4488,45 @@ void CopsPage(Menu& m) {
         m.Notify(L("Alles auf Anschlag!", "Everything at once!"));
     }
     game::CopPool pool = game::GetCopPool();
-    const char* poolDesc = L("Frei / vorhanden. Das Spiel erzeugt alle Polizeifahrzeuge beim Rennstart, das Menü setzt nur diese ein - mehr gibt es in diesem Rennen nicht. Sperr-Cops fahren nach ihrer Sperre meist in der Verfolgung mit.",
-                             "Free / total. The game creates every police unit at race start, the menu only dispatches those - there are no more in this race. Roadblock cops usually join the pursuit after their roadblock.");
+    const char* poolDesc = L("Frei / vorhanden. Das Spiel erzeugt alle Polizeifahrzeuge beim Rennstart. Stehen hier Nullen, schalte eine Seite höher „Cops in anderen Modi“ ein und starte neu. Sperr-Cops fahren nach ihrer Sperre meist in der Verfolgung mit.",
+                             "Free / total. The game creates every police unit at race start. If these are zero, switch on \"Cops in modes without\" one page up and start again. Roadblock cops usually join the pursuit after their roadblock.");
     m.Info(L("Freie Cops", "Free cops"), F("%d / %d", pool.copsFree, pool.cops).c_str(), poolDesc);
     m.Info(L("Freie Sperr-Cops", "Free roadblock cops"), F("%d / %d", pool.rbCopsFree, pool.rbCops).c_str(), poolDesc);
     m.Info(L("Freie Hubschrauber", "Free helicopters"), F("%d / %d", pool.helisFree, pool.helis).c_str(), poolDesc);
     if (m.Action(L("Verfolgung starten", "Start a pursuit"),
-                 L("Der nächste freie Cop nimmt die Verfolgung auf und wird 45 m hinter dich gesetzt (AICop::TryStartPursuit 0x4A9CD0).",
-                   "The nearest free cop starts a pursuit and is put 45 m behind you (AICop::TryStartPursuit 0x4A9CD0)."))) {
+                 L("Der nächste freie Cop nimmt die Verfolgung auf und wird 45 m hinter dich gesetzt.",
+                   "The nearest free cop starts a pursuit and is put 45 m behind you."))) {
         uintptr_t copCar = 0;
         game::CopResult r = game::StartPursuit(copCar);
         if (r == game::COP_OK && copCar) PlaceRelative(copCar, game::PlayerCar(), -45.0f, 0.0f);
         m.Notify(CopText(r));
     }
     if (m.Action(L("Verstärkung rufen", "Call backup"),
-                 L("Ein weiterer Cop steigt ein - wie die Verstärkung des Spiels kommt er etwa 200 m von hinten (AIChase::RequestBackup 0x4A8BB0). Höchstens 3 Cops pro Verfolgung.",
-                   "One more cop joins - like the game's own backup he arrives about 200 m behind you (AIChase::RequestBackup 0x4A8BB0). At most 3 cops per pursuit.")))
+                 L("Ein weiterer Cop steigt ein - wie die Verstärkung des Spiels kommt er etwa 200 m von hinten. Höchstens 3 Cops pro Verfolgung.",
+                   "One more cop joins - like the game's own backup he arrives about 200 m behind you. At most 3 cops per pursuit.")))
         m.Notify(CopText(game::CallBackup()));
     const char* forms[] = {L("1 Wagen + Nagelband", "1 car + spike strip"), L("2 Wagen", "2 cars"), L("2 Wagen + Nagelband", "2 cars + spike strip")};
     m.List(L("Sperre", "Roadblock"), g_rbFormation, forms, 3);
     if (m.Action(L("Straßensperre vor mir", "Roadblock ahead"),
-                 L("Die Polizei baut eine Sperre an einem der vorbereiteten Sperrpunkte vor dir auf (ChaseManager::DeployRoadblock 0x4ABED0). Eine Sperre pro Verfolgung - hinter dir wird die alte automatisch abgebaut.",
-                   "The police set up a roadblock at one of the prepared spots ahead of you (ChaseManager::DeployRoadblock 0x4ABED0). One per pursuit - once you are past it the old one is removed automatically.")))
+                 L("Die Polizei baut eine Sperre an einem der vorbereiteten Sperrpunkte vor dir auf. Eine Sperre pro Verfolgung - hinter dir wird die alte automatisch abgebaut.",
+                   "The police set up a roadblock at one of the prepared spots ahead of you. One per pursuit - once you are past it the old one is removed automatically.")))
         m.Notify(CopText(game::DeployRoadblock(g_rbFormation)));
     int pc = game::PlayerChase();
     if (pc >= 0 && util::ReadOr<int>(game::GetChase(pc).addr + game::CH_RBLOC, -1) >= 0 &&
         m.Action(L("Sperre abbauen", "Remove roadblock"), L("Wie beim Ende einer Verfolgung: Cops und Nagelband werden freigegeben.", "As at the end of a pursuit: cops and spike strip are released.")))
         m.Notify(CopText(game::ClearRoadblock()));
-    if (m.Action(L("Hubschrauber anfordern", "Request helicopter"),
-                 L("Setzt die Hubschrauber-Anforderung der Verfolgung. Das Spiel reserviert ihn, das Menü lässt ihn sofort starten statt nach der üblichen Wartezeit.",
-                   "Sets the pursuit's helicopter request. The game reserves it, the menu makes it take off at once instead of after the usual delay.")))
-        m.Notify(CopText(game::RequestHeli()));
+    if (game::HeliSummoned()) {
+        if (m.Action(L("Hubschrauber wegschicken", "Send the helicopter away"), L("Er bricht ab und fliegt davon.", "It breaks off and flies away."))) {
+            game::SendHeliHome();
+            m.Notify(L("Hubschrauber fliegt ab", "Helicopter leaves"));
+        }
+    } else if (m.Action(L("Hubschrauber rufen", "Call the helicopter"),
+                        L("Startet sofort, statt nach der üblichen Wartezeit. Geht auch ohne Verfolgung und ohne Cops, zum Beispiel in der Probefahrt: Dann bleibt er bei dir, bis du ihn wegschickst.",
+                          "Takes off at once instead of after the usual delay. Also works without a pursuit and without cops, for example in Free Run: then it stays with you until you send it away."))) {
+        game::CopResult r = game::RequestHeli();
+        if (r == game::COP_NOCHASE) r = game::SummonHeli();
+        m.Notify(CopText(r));
+    }
     bool forceRb = g_forceRoadblock.value != 0;
     if (m.Toggle(L("Polizei plant Sperren", "Police plan roadblocks"), forceRb,
                  L("Der versteckte Schalter forceRoadblockStrategy: Ab Stufe 3 wählt die Polizei immer die Sperr-Taktik, sofern genug Sperr-Cops und ein Nagelband frei sind.",
@@ -4419,6 +4534,27 @@ void CopsPage(Menu& m) {
         g_forceRoadblock.value = forceRb ? 1 : 0;
     m.Int(L("Startstufe neuer Verfolgungen", "Level of new pursuits"), g_startLevelSel, 0, 5, 1, g_startLevelSel ? L("Stufe %d", "level %d") : L("normal", "normal"),
           L("Der versteckte Wert startPursuitLevel: Jede neue Verfolgung beginnt auf dieser Stufe (1-5).", "The hidden value startPursuitLevel: every new pursuit starts at this level (1-5)."));
+
+    m.Section(L("SCHUTZ", "PROTECTION"));
+    m.Toggle(L("Cops einfrieren", "Freeze cops"), g_freezeCopsOn,
+             L("Der versteckte Schalter freezeCops: Cops erkennen dich nicht mehr und bleiben passiv. Das Spiel hält damit auch die Gegner an - das Menü patcht diese Abfrage für Gegner weg, sie fahren weiter.",
+               "The hidden switch freezeCops: cops no longer detect you and stay passive. The game also stops racers with it - the menu patches that check out for racers, they keep driving."));
+    {
+        static const char* const kBustDe[] = {"normal", "Balken ohne Festnahme", "unmöglich"};
+        static const char* const kBustEn[] = {"normal", "bar but no bust", "impossible"};
+        m.List(L("Festnahme", "Busts"), g_bustMode, S.lang == 1 ? kBustDe : kBustEn, 3,
+               L("Normal: Cops können dich verhaften. Balken ohne Festnahme: der Busted-Balken läuft voll, die Festnahme bleibt aber aus und die Verfolgung geht weiter - gut für Filmszenen. Unmöglich: Festnahme-Radius 0, der Balken startet gar nicht.",
+                 "Normal: cops can bust you. Bar but no bust: the busted bar fills up but the arrest never happens and the pursuit goes on - nice for film shots. Impossible: bust radius 0, the bar never starts."));
+    }
+    m.Toggle(L("Radar ignoriert dich", "Radar ignores you"), g_radarRev.active,
+             L("Die Radarfalle löst nicht mehr wegen Tempo aus (Grenzen 60 / -15 mph ausgehebelt).", "Speed traps no longer trigger on speed (60 / -15 mph limits disabled)."));
+    g_radarFwd.active = g_radarRev.active;
+    m.Toggle(L("Nagelbänder wirkungslos", "Spike strips harmless"), g_noSpikes,
+             L("Patcht den Reifentest für dein Auto weg. Schon platte Reifen repariert 'Reparieren' unter Fahrzeug.",
+               "Patches out the tyre check for your car. Tyres that are already flat: use 'Repair' under Vehicle."));
+    m.Toggle(L("Hubschrauber wirft nichts", "Helicopter drops nothing"), g_heliNoBarrels,
+             L("Der Hubschrauber fliegt und verfolgt weiter, wirft aber keine Fässer mehr.",
+               "The helicopter still flies and chases you but no longer drops barrels."));
 
     m.Section(L("VERFOLGUNG", "PURSUIT"));
     m.Toggle(L("Countdown hält nie an", "Countdown never holds"), g_noHold,
@@ -4568,13 +4704,13 @@ void RaceFlowItems(Menu& m) {
     game::RaceState st = game::GetRaceState();
     if (!st.ok) return;
     if (!st.started) {
-        if (m.Action(L("Countdown überspringen", "Skip countdown"), L("Startet das Rennen sofort (Startzeitpunkt 0x7221E8 auf jetzt).", "Starts the race right now (start tick 0x7221E8 set to now).")))
+        if (m.Action(L("Countdown überspringen", "Skip countdown"), L("Startet das Rennen sofort.", "Starts the race right now.")))
             m.Notify(game::SkipCountdown() == 0 ? L("Los!", "Go!") : L("Countdown läuft noch nicht", "Countdown not running yet"));
     }
     m.Toggle(L("Countdown immer überspringen", "Always skip countdown"), g_skipCountdown,
              L("Jedes Rennen startet ohne die 5 Sekunden Countdown. Die KI ist dabei vielleicht einen Moment langsamer am Start.",
                "Every race starts without the 5 second countdown. The AI may be a moment slower off the line."));
-    if (m.Action(L("Neu starten", "Restart"), L("Wie Neustart im Pausemenü, nur ohne Rückfrage (FrontEnd+0x24 = 0x11).", "Like restart in the pause menu, without the question (FrontEnd+0x24 = 0x11).")))
+    if (m.Action(L("Neu starten", "Restart"), L("Wie Neustart im Pausemenü, nur ohne Rückfrage.", "Like restart in the pause menu, without the question.")))
         m.Notify("%s", game::RequestRaceCommand(game::RACECMD_RESTART) == 0 ? L("Neustart...", "Restarting...") : RaceCmdText(1));
     if (m.Action(L("Rennen verlassen", "Quit race"), L("Wie Beenden im Pausemenü, ohne Rückfrage - zurück ins Hauptmenü.", "Like quit in the pause menu, without the question - back to the main menu.")))
         m.Notify("%s", game::RequestRaceCommand(game::RACECMD_QUIT) == 0 ? L("Verlasse das Rennen...", "Leaving the race...") : RaceCmdText(1));
@@ -4603,12 +4739,12 @@ void RaceFlowItems(Menu& m) {
     static const char* kDiffEn[] = {"Beginner", "Intermediate", "Advanced"};
     int d = st.difficulty < 0 || st.difficulty > 2 ? 0 : st.difficulty;
     if (m.List(L("Schwierigkeit (live)", "Difficulty (live)"), d, S.lang == 1 ? kDiffDe : kDiffEn, 3,
-               L("GameRules+0xC0. Die KI-Entscheidungen und neue Verfolgungen lesen das live; die Tempowerte der KI erst beim nächsten Rennen.",
-                 "GameRules+0xC0. AI decisions and new pursuits read it live; the AI speed values only at the next race.")))
+               L("Die KI-Entscheidungen und neue Verfolgungen lesen das live; die Tempowerte der KI erst beim nächsten Rennen.",
+                 "AI decisions and new pursuits read it live; the AI speed values only at the next race.")))
         game::SetDifficulty(d);
     if (st.vt == game::kRaceVtSingle && st.started &&
-        m.Action(L("Sofort verlieren", "Lose right now"), L("Gibt das Einzelrennen auf - das Spiel wertet es wie eine Festnahme (0x503EE0). Zählt in der Statistik!",
-                                                             "Gives up the single race - the game counts it like a bust (0x503EE0). Counts in your stats!"))) {
+        m.Action(L("Sofort verlieren", "Lose right now"), L("Gibt das Einzelrennen auf - das Spiel wertet es wie eine Festnahme. Zählt in der Statistik!",
+                                                             "Gives up the single race - the game counts it like a bust. Counts in your stats!"))) {
         int r = game::LoseRace();
         m.Notify(r == 0 ? L("Verloren...", "Lost...") : r == 1 ? L("Nur im Einzelrennen", "Single race only") : L("Schon raus oder kein Rennen", "Already out or no race"));
     }
@@ -4642,6 +4778,7 @@ struct ChaosSave {
     world::LightCfg light;
     world::VisCfg vis;
     world::FxCfg fx;
+    world::SnowCfg snow;
 } g_chaosSave;
 
 void ChaosSaveState() {
@@ -4651,7 +4788,7 @@ void ChaosSaveState() {
     c.orbit = g_orbit, c.orbitR = g_orbitRadius, c.orbitS = g_orbitSpeed, c.orbitT = g_orbitTarget;
     c.bounce = g_bounce, c.bounceVy = g_bounceVy, c.bounceT = g_bounceTarget, c.bounceMe = g_bounceMe;
     c.fog = world::fog, c.light = world::light, c.vis = world::vis, c.fx = world::fx;
-    c.storm = world::storm, c.rain = world::rain, c.tilt = g_tilt, c.tiltWho = g_tiltWho;
+    c.storm = world::storm, c.rain = world::rain, c.snow = world::snow, c.tilt = g_tilt, c.tiltWho = g_tiltWho;
 }
 
 typedef bool (*ChaosFn)();
@@ -4755,6 +4892,14 @@ const ChaosFx kChaos[] = {
          return true;
      },
      [] { world::rain = g_chaosSave.rain; }},
+    {"Schneesturm", "Blizzard", false, true,
+     [] {
+         world::snow.on = true, world::snow.amount = 1.0f, world::snow.settle = 6.0f, world::snow.slip = 0.45f;
+         world::storm.on = true, world::storm.every = 12.0f;
+         world::snow.windDir = (float)(rand() % 360);
+         return true;
+     },
+     [] { world::snow = g_chaosSave.snow, world::storm = g_chaosSave.storm; }},
 };
 constexpr int kChaosCount = (int)(sizeof(kChaos) / sizeof(kChaos[0]));
 
@@ -4874,10 +5019,10 @@ void FireworksFrame() {
 
 void RacePage(Menu& m) {
     m.Title(L("RENNEN", "RACE"));
-    m.Section(L("RENNEN", "RACE"));
+    m.Section(L("ABLAUF", "RACE FLOW"));
     if (m.Action(L("Sofort als Erster ins Ziel", "Finish first right now"),
-                 L("Meldet alle fehlenden Runden mit der aktuellen Rennzeit (Race::RegisterLap 0x4FEBC0) und beendet das Rennen. Die KI bekommt hochgerechnete Zeiten - du bist vorn. Nicht in Knockout, Cop- und Online-Rennen.",
-                   "Registers all missing laps at the current race time (Race::RegisterLap 0x4FEBC0) and ends the race. The AI gets extrapolated times - you are ahead. Not in knockout, cop or online races."))) {
+                 L("Meldet alle fehlenden Runden mit der aktuellen Rennzeit und beendet das Rennen. Die KI bekommt hochgerechnete Zeiten - du bist vorn. Nicht in Knockout, Cop- und Online-Rennen.",
+                   "Registers all missing laps at the current race time and ends the race. The AI gets extrapolated times - you are ahead. Not in knockout, cop or online races."))) {
         switch (game::FinishRaceFirst()) {
         case game::FIN_OK: m.Notify(L("Sieg!", "Victory!")); break;
         case game::FIN_LATE: m.Notify(L("Im Ziel - aber jemand war schneller", "Finished - but someone was faster")); break;
@@ -5133,8 +5278,8 @@ void Overlay3DPage(Menu& m) {
                  "What was drawn in the last world frame. 0 = not in a race or nothing in range."));
     m.Section(L("ANZEIGEN", "SHOW"));
     m.Toggle(L("KI-Fahrpfade", "AI paths"), c.paths,
-             L("Der Pfad, dem jedes Auto mit KI-Fahrpfad folgt - so wie das Spiel ihn selbst voraus abfragt (PathCursor 0x4BE990). Grün = du, Orange = Gegner, Blau = Cops. Verkehr hat keinen eigenen Pfad.",
-               "The path every car with an AI route follows - sampled ahead the way the game does it itself (PathCursor 0x4BE990). Green = you, orange = racers, blue = cops. Traffic has no path of its own."));
+             L("Der Pfad, dem jedes Auto mit KI-Fahrpfad folgt - so wie das Spiel ihn selbst voraus abfragt. Grün = du, Orange = Gegner, Blau = Cops. Verkehr hat keinen eigenen Pfad.",
+               "The path every car with an AI route follows - sampled ahead the way the game does it itself. Green = you, orange = racers, blue = cops. Traffic has no path of its own."));
     m.Float(L("Länge voraus", "Length ahead"), c.pathLen, 20.0f, 400.0f, 10.0f, "%.0f m",
             L("Wie weit die Pfade nach vorne gezeichnet werden.", "How far ahead the paths are drawn."));
     m.Toggle(L("Straßenränder (dein Auto)", "Road edges (your car)"), c.edges,
@@ -5152,364 +5297,434 @@ void Overlay3DPage(Menu& m) {
                "Off = lines hide behind houses and hills like real objects (the game's depth buffer). On = always visible."));
 }
 
-void WorldPage(Menu& m) {
+// how the game's traffic controller fills the road; shown with the other traffic actions
+void TrafficItems(Menu& m) {
     const bool de = S.lang == 1;
-    m.Title(L("WELT & ZEIT", "WORLD & TIME"));
-    m.Sub(L("3D-Anzeigen", "3D overlays"), Overlay3DPage,
-          L("Linien direkt in der 3D-Welt: KI-Fahrpfade, Straßenränder, Cop-Radien, Auto-Rahmen.", "Lines right in the 3D world: AI paths, road edges, cop radii, car boxes."),
-          overlay3d::Any() ? L("an", "on") : nullptr);
+    int active = 0, pool = world::TrafficCount(&active);
+    static const char* const kDensDe[] = {"wie im Spiel", "wenig (alle 25 s)", "viel (alle 5 s)", "dicht (alle 2 s)", "extrem (0,7 s)"};
+    static const char* const kDensEn[] = {"as in the game", "sparse (every 25 s)", "busy (every 5 s)", "dense (every 2 s)", "extreme (0.7 s)"};
+    m.List(L("Verkehrsdichte", "Traffic density"), world::traffic.density, de ? kDensDe : kDensEn, 5,
+           (std::string(L("Wie oft der Verkehrs-Controller des Spiels ein freies Auto einsetzt (Intervall, Spiel: 5-20 s je nach Einstellung und Teilnehmerzahl). Mehr als die Autos im Pool gibt es nicht - der Pool entsteht beim Rennstart aus der Verkehrs-Einstellung. Jetzt: ",
+                          "How often the game's traffic controller puts a free car on the road (interval, game: 5-20 s depending on the setting and field size). There are never more cars than in the pool - it is created at race start from the traffic setting. Now: ")) +
+            (pool >= 0 ? F(L("%d von %d unterwegs", "%d of %d on the road"), active, pool) : std::string(L("kein Verkehr", "no traffic"))) + ".").c_str());
+    static const char* const kDirDe[] = {"wie im Spiel", "alle mit dir", "alle entgegen"};
+    static const char* const kDirEn[] = {"as in the game", "all your way", "all oncoming"};
+    m.List(L("Verkehrsrichtung", "Traffic direction"), world::traffic.direction, de ? kDirDe : kDirEn, 3,
+           L("Das Spiel würfelt für jedes neue Verkehrsauto die Richtung. Gilt für neu eingesetzte Autos - „Verkehr neu verteilen“ wendet es sofort an.",
+             "The game rolls the direction for every new traffic car. Applies to newly placed cars - \"Redistribute traffic\" applies it right away."));
+    if (m.Action(L("Verkehr neu verteilen", "Redistribute traffic"),
+                 L("Parkt alle Verkehrsautos (sie verschwinden) - das Spiel setzt sie nach seiner Wartezeit mit den aktuellen Einstellungen neu ein.",
+                   "Parks every traffic car (they disappear) - the game puts them back after its cooldown with the current settings.")))
+        world::RespawnTraffic(), m.Notify(L("Verkehr wird neu verteilt", "Redistributing traffic"));
+}
+
+void VehicleLightsSection(Menu& m) {
+    const bool de = S.lang == 1;
     unsigned hooks = world::Installed();
-    if (game::Ok()) {
-        m.Section(L("STIMMUNG", "MOOD"));
-        static int preset = 0;
-        const char* presets[world::PRESET_COUNT];
-        for (int i = 0; i < world::PRESET_COUNT; ++i) presets[i] = world::PresetName(i, de);
-        if (m.List(L("Stimmung", "Mood"), preset, presets, world::PRESET_COUNT,
-                   L("Fertige Mischungen aus Nebel, Licht und Scheinwerfern - nur mit den Mitteln des Spiels. Unten kannst du nachjustieren. Die Strecke hat ihr Licht in den Texturen: Licht und Sonne wirken auf Autos und Schatten, der Nebel auf alles.",
-                     "Ready-made mixes of fog, light and headlights - using only the game's own systems. Fine-tune them below. The track has its lighting baked into its textures: light and sun affect cars and shadows, fog affects everything.")))
-            world::ApplyPreset(preset);
+    if (hooks & 6) m.Section(L("LICHTER", "LIGHTS"));
+    if (hooks & 2) {
+        static const char* const kHeadDe[] = {"aus (wie im Spiel)", "dein Auto", "alle Autos"};
+        static const char* const kHeadEn[] = {"off (as in the game)", "your car", "all cars"};
+        m.List(L("Scheinwerfer", "Headlights"), world::vis.headlights, de ? kHeadDe : kHeadEn, 3,
+               L("Die Scheinwerfer-Glows sind im PC-Spiel eingebaut, aber fest abgeschaltet. Es sind Leuchtpunkte, keine Lichtkegel. Autos ohne Scheinwerfer-Punkte in ihrer vehicle.ini bleiben dunkel.",
+                 "The headlight glows are built into the PC game but hard-wired off. They are glowing lights, no light beams. Cars without headlight points in their vehicle.ini stay dark."));
+        m.Toggle(L("Auch weitere Modelle", "More models too"), world::vis.headlightsBones,
+                 L("10 Modelle haben Scheinwerfer-Knochen, aber nur F50 und VX220 nutzen sie. Das Menü hängt bei 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper und Z8 einen weißen Glow aus ihrem eigenen Satz an - so wie es der Lader des Spiels täte.",
+                   "10 models have headlight bones, but only the F50 and VX220 use them. The menu attaches a white glow from their own set on the 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper and Z8 - the way the game's loader would."));
+        m.Float(L("Scheinwerfer-Größe", "Headlight size"), world::vis.headSize, 0.5f, 6.0f, 0.25f, "x%.2f",
+                L("Im Spiel sind die Scheinwerfer-Glows nur 0,2 m groß. Wirkt nur, solange das Menü sie einschaltet.",
+                  "In the game the headlight glows are only 0.2 m. Only applies while the menu switches them on."));
+        m.Toggle(L("Volle Leuchtkraft", "Full brightness"), world::vis.headFull, L("Deckkraft 255 statt 128.", "Opacity 255 instead of 128."));
+        m.Toggle(L("Lichthupe mit der Hupe", "Flash with the horn"), world::vis.hornFlash,
+                 L("Wie auf der PS2: Hupen lässt deine Scheinwerfer aufblitzen. Sind sie schon an, wird beim Hupen Fernlicht daraus.",
+                   "Like on the PS2: honking flashes your headlights. If they are already on, honking turns them into high beams."));
+    }
+    if (hooks & 4) {
+        static const char* const kCopDe[] = {"wie im Spiel (mit Sirene)", "alle Cop-Autos", "dein Auto"};
+        static const char* const kCopEn[] = {"as in the game (with siren)", "all cop cars", "your car"};
+        m.List(L("Blaulicht ohne Sirene", "Police lights without siren"), world::vis.coplights, de ? kCopDe : kCopEn, 3,
+               L("Lässt den Lichtbalken blinken, ohne die Sirene anzuschalten. Nur bei Autos mit Blaulicht-Daten (Cop-Wagen, auch deine Cop-Version). Bei angehaltener Simulation steht das Blinken.",
+                 "Flashes the light bar without switching the siren on. Only for cars with police light data (cop cars, also your cop version). The flashing stops while the simulation is paused."));
+    }
+}
 
-        m.Section(L("TAGESZEIT & GEWITTER", "TIME OF DAY & STORM"));
-        m.Toggle(L("Tageszeit-Lauf", "Day cycle"), world::day.on,
-                 L("Eine Uhr fährt Nebel und Licht durch den Tag: Nacht, Morgendämmerung, Sonnenaufgang, das Tageslicht der Strecke, Sonnenuntergang, Dämmerung. Die Sonne wandert von Ost nach West (die Schatten der Autos drehen mit), nachts zieht der Mond dieselbe Bahn. Solange der Lauf an ist, gelten Stimmung, Nebel und Licht unten nicht. Die Strecke selbst hat ihr Tageslicht in den Texturen - Autos, Schatten und Nebel ändern sich, die Häuser nicht.",
-                   "A clock drives fog and light through the day: night, dawn, sunrise, the track's own daylight, sunset, dusk. The sun travels from east to west (the cars' shadows turn with it), at night the moon takes the same path. While the cycle is on, the mood, fog and light settings below do not apply. The track has its daylight baked into its textures - cars, shadows and fog change, the buildings do not."));
-        if (world::day.on) {
-            int hh = (int)world::day.hour, mm = (int)((world::day.hour - hh) * 60.0f);
-            m.Info(L("  Jetzt", "  Now"), F("%02d:%02d · %s", hh, mm, world::DayPhase(de)).c_str());
-            m.Toggle(L("  Uhr läuft", "  Clock runs"), world::day.run, L("Aus = die Uhrzeit bleibt stehen (z. B. für Screenshots im Abendrot).", "Off = the time stands still (e.g. for screenshots at sunset)."));
-            m.Float(L("  Uhrzeit", "  Time"), world::day.hour, 0.0f, 23.75f, 0.25f, "%.2f h", L("0 = Mitternacht, 12.5 = das Licht der Strecke, 19 = Sonnenuntergang.", "0 = midnight, 12.5 = the track's own light, 19 = sunset."));
-            m.Float(L("  Ein Tag dauert", "  A day lasts"), world::day.minutes, 1.0f, 120.0f, 1.0f, "%.0f min",
-                    L("Spielzeit: Pause hält die Uhr an, Zeitlupe verlangsamt sie.", "Game time: pausing stops the clock, slow motion slows it down."));
-            m.Toggle(L("  Scheinwerfer automatisch", "  Automatic headlights"), world::day.autoLights,
-                     L("Alle Scheinwerfer an von der Dämmerung bis zum Morgen und im Gewitter - nur wenn du sie nicht selbst eingestellt hast.", "All headlights on from dusk to dawn and in a storm - only if you have not set them yourself."));
-        }
-        m.Toggle(L("Gewitter", "Thunderstorm"), world::storm.on,
-                 L("Dunkel, grau, dichter Nebel - und in Abständen zucken Blitze: ein kurzer Lichtstoß auf alle Autos und ein greller, blauweißer Nebel über die ganze Szene (Strecke und Himmel), oft mit Nachblitz. Bringt den Regen unten mit (abschaltbar). Blendet über 3 s ein und aus.",
-                   "Dark, grey, thick fog - and every now and then lightning strikes: a short burst of light on all cars and a bright, blue-white fog over the whole scene (track and sky), often with a second strike. Brings the rain below along (can be switched off). Fades in and out over 3 s."));
-        if (world::storm.on) {
-            m.Float(L("  Blitze etwa alle", "  Lightning about every"), world::storm.every, 2.0f, 60.0f, 1.0f, "%.0f s");
-            m.Float(L("  Verdunkeln", "  Darken"), world::storm.dark, 0.0f, 1.0f, 0.1f, "x%.1f", L("0 = nur Blitze, 1 = richtig düster.", "0 = lightning only, 1 = really gloomy."));
-            if (m.Toggle(L("  mit Regen", "  With rain"), world::storm.rain, L("Das Gewitter bringt den Regen mit - so wie er unten eingestellt ist.", "The storm brings the rain along - as set up below.")))
-                SaveSettings();
-        }
-        if (m.Action(L("Blitz jetzt", "Lightning now"), L("Ein einzelner Blitz, auch ohne Gewitter - gut für Trailer-Bilder.", "A single strike, also without a storm - nice for trailer shots.")))
-            world::Lightning();
+void RainPage(Menu& m) {
+    m.Title(L("REGEN EINSTELLEN", "RAIN SETUP"));
+    world::RainState rs = world::RainInfo();
+    bool ch = false;
+    m.Section(L("TROPFEN", "DROPS"));
+    ch |= m.Int(L("Tropfen höchstens", "Drops at most"), world::rain.maxDrops, 40, 1500, 20, "%d",
+                L("Anteil am Partikel-Speicher (4096 Plätze für alles, im Original 450). Mehr = dichter. Die Effekte des Spiels behalten immer ihren Platz.", "Share of the particle pool (4096 slots for everything, 450 originally). More = denser. The game's own effects always keep their room."));
+    ch |= m.Float(L("Blase", "Bubble"), world::rain.radius, 5.0f, 20.0f, 0.5f, "%.1f m",
+                  L("Halbe Breite des Regen-Kastens um die Kamera (er liegt zum größten Teil vor ihr). Kleiner = dichter.", "Half width of the rain box around the camera (most of it lies in front). Smaller = denser."));
+    ch |= m.Float(L("Fallgeschwindigkeit", "Fall speed"), world::rain.speed, 3.0f, 30.0f, 0.5f, "%.1f m/s");
+    ch |= m.Float(L("Schlierenlänge", "Streak length"), world::rain.streak, 0.0f, 3.0f, 0.1f, "%.1f m",
+                  L("Wie lang ein Tropfen im Stand als Strich ist. Das Menü setzt den Anfang jeder Schliere selbst (geprüft gegen die Rechnung des Spiels). 0 = wie das Spiel: nur die Bewegung eines Bildes, sehr kurz.",
+                    "How long a drop is drawn as a line when standing still. The menu sets where each streak starts (checked against the game's own math). 0 = like the game: one frame of motion, very short."));
+    ch |= m.Float(L("Kamera-Mitnahme", "Camera motion"), world::rain.motion, 0.0f, 2.0f, 0.1f, "%.1f",
+                  L("Wie stark die Bewegung der Kamera die Schlieren zieht. 1 = echt: beim Fahren schießen die Tropfen auf dich zu, im Stand fallen sie gerade. 0 = immer gerade nach unten.",
+                    "How much the camera's movement draws the streaks out. 1 = real: driving, the drops rush at you, standing still they fall straight. 0 = always straight down."));
+    if (rs.streaks < 0) m.Info(L("Hinweis", "Note"), L("aus - Kamera-Rechnung passt nicht (Log)", "off - camera math does not match (log)"));
+    ch |= m.Float(L("Tropfen-Dicke", "Drop width"), world::rain.size, 0.004f, 0.15f, 0.002f, "%.3f m");
+    ch |= m.Float(L("Deckkraft", "Opacity"), world::rain.opacity, 0.1f, 1.0f, 0.05f, "%.2f",
+                  L("Die Farbe kommt vom Licht der Szene (Nebelfarbe, auch bei Blitzen) - nachts sind die Tropfen dunkler.", "The colour comes from the scene's light (fog colour, also with lightning) - at night the drops are darker."));
+    static const char* const kTex[] = {"0000", "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010",
+                                       "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020"};
+    auto TexName = [&](int t) { return t < 0 ? std::string(L("Wasser (Spiel)", "Water (game)")) : std::string("particle.fsh ") + kTex[t]; };
+    ch |= m.Int(L("Textur", "Texture"), world::rain.art, -1, 20, 1, TexName(world::rain.art).c_str(),
+                L("Welches Bild des Spiels zur Schliere gezogen wird. 0003 ist eine weiche Wolke, -1 nimmt das Bild der Wasser-Partikel.", "Which of the game's images is stretched into the streak. 0003 is a soft cloud, -1 takes the water particles' image."));
+    m.Section(L("Spritzer auf der Kamera", "Splashes on the camera"));
+    ch |= m.Toggle(L("Tropfen auf der Kamera", "Drops on the camera"), world::rain.lens);
+    if (world::rain.lens) {
+        ch |= m.Float(L("dazu pro Sekunde", "Extra per second"), world::rain.lensRate, 0.0f, 8.0f, 0.5f, "%.1f");
+        ch |= m.Float(L("Größe", "Size"), world::rain.lensSize, 0.03f, 0.3f, 0.01f, "%.2f");
+        ch |= m.Int(L("Textur", "Texture"), world::rain.lensArt, -1, 20, 1, TexName(world::rain.lensArt).c_str(),
+                    L("-1 = der Spritzer der Wasser-Partikel (wenn die Strecke einen hat, sonst 0003).", "-1 = the water particles' splatter (if the track has one, else 0003)."));
+        if (!rs.lensOk && rs.defOk) m.Info(L("Hinweis", "Note"), L("kein Spritzer-Bild gefunden", "no splatter image found"));
+    }
+    m.Section(L("GISCHT & KLANG", "SPRAY & SOUND"));
+    if (world::rain.spray)
+        ch |= m.Float(L("Stärke", "Strength"), world::rain.sprayAmt, 0.0f, 2.0f, 0.1f, "%.1f",
+                      L("1 = so stark wie der nasse Asphalt des Spiels. Gewitter +60 %.", "1 = as strong as the game's own wet road. Storm +60 %."));
+    if (world::rain.noise) {
+        ch |= m.Float(L("Lautstärke", "Volume"), world::rain.noiseVol, 0.0f, 1.0f, 0.05f, "%.2f");
+        std::string src = world::rain.noiseSfx < 0 ? (rs.loopSfx >= 0 ? F(L("Strecke: Klang %d", "track: sound %d"), rs.loopSfx) : std::string(L("Strecke (auto)", "track (auto)")))
+                                                   : F(L("Klang %d", "sound %d"), world::rain.noiseSfx);
+        ch |= m.Int(L("Klang", "Sound"), world::rain.noiseSfx, -1, 127, 1, src.c_str(),
+                    L("-1 = automatisch pro Strecke. Sonst die Nummer eines Dauer-Klangs aus audiopts.ini der Strecke (Alpine 2/3 Fluss, 4/5 Staudamm; Tropics 1/2 Wasserfall; Parkland 18/19 Bach, 20/21 Fluss; Mediterranean 64-66 Wellen). Nummern, die die Strecke nicht hat, bleiben stumm.",
+                      "-1 = automatic per track. Else the number of a looping sound from the track's audiopts.ini (Alpine 2/3 river, 4/5 dam; Tropics 1/2 waterfall; Parkland 18/19 stream, 20/21 river; Mediterranean 64-66 waves). Numbers the track does not have stay silent."));
+        if (rs.loopSfx == -1 && world::rain.noiseSfx < 0) m.Info(L("Hinweis", "Note"), L("Strecke nicht erkannt - Klang von Hand wählen", "track not recognised - pick a sound by hand"));
+        ch |= m.Toggle(L("Wind dazu", "Plus wind"), world::rain.noiseWind,
+                       L("Zusätzlich die Wind-Schleife des Spiels (Tunnel / Brücken), im Gewitter in Böen.", "Also the game's wind loop (tunnels / bridges), gusting in a storm."));
+        if (world::rain.noiseWind)
+            ch |= m.Int(L("Wind-Tonhöhe", "Wind pitch"), world::rain.noisePitch, 16, 100, 2, "%d",
+                        L("Das Spiel: 64 im Tunnel, 44 bis 84 auf Brücken.", "The game: 64 in tunnels, 44 to 84 on bridges."));
+        if (!rs.noiseHooked) m.Info(L("Hinweis", "Note"), L("Hook fehlt (Log)", "hook missing (log)"));
+    }
+    m.Section(L("ZUSTAND", "STATUS"));
+    std::string st = F("%d / %d", rs.live, rs.want);
+    if (rs.failed) st += L(" · abgebrochen (Log)", " · stopped (log)");
+    else if (!rs.defOk) st += L(" · Wasser-Partikel fehlen", " · water particles missing");
+    if (!rs.lodOk) st += L(" · Auto-Partikel sind aus!", " · car particles are off!");
+    if (rs.covered) st += L(" · überdacht", " · covered");
+    m.Info(L("Tropfen", "Drops"), st.c_str(), L("Tropfen in der Luft / gewollt. Die Effekte des Spiels (Staub, Funken) dürfen Tropfen verdrängen.", "Drops in the air / wanted. The game's own effects (dust, sparks) may push drops out."));
+    std::string ps = F(L("%d von %d frei", "%d of %d free"), rs.poolFree, rs.pool);
+    m.Info(L("Partikel-Speicher", "Particle pool"), ps.c_str(),
+           L("Alle Partikel des Spiels teilen sich diesen Speicher (Original: 450). Der Regen nimmt nur freie Plätze und lässt immer 256 für Staub, Funken und Gischt übrig.",
+             "All of the game's particles share this pool (original: 450). The rain only takes free slots and always leaves 256 for dust, sparks and spray."));
+    if (rs.pool <= 450) m.Info(L("Hinweis", "Note"), L("Speicher nicht vergrößert (Log)", "pool not enlarged (log)"));
+    if (ch) SaveSettings();
+}
 
-        m.Toggle(L("Regen", "Rain"), world::rain.on,
-                 L("Regen aus den eigenen Partikeln des Spiels: Tropfen als Schlieren (wie die Funken) in einer Blase um die Kamera, die gerade zeigt - auch in der Freecam und der Kino-Kamera. Sie landen auf dem Boden darunter, in Tunneln regnet es nicht. Tropfen auf der Linse sind die Wasser-Spritzer des Spiels. Teilt sich den Partikel-Speicher mit Staub, Rauch und Funken - die haben Vorrang (das Menü vergrößert ihn beim Start von 450 auf 4096 Plätze). Blendet über 4 s ein und aus.",
-                   "Rain from the game's own particles: drops as streaks (like the sparks) in a bubble around the camera that is showing - also in the freecam and the cinema camera. They land on the ground below, no rain in tunnels. Drops on the lens are the game's own water splatters. Shares the particle pool with dust, smoke and sparks - those come first (the menu enlarges it from 450 to 4096 slots at start). Fades in and out over 4 s."));
-        world::RainState rs = world::RainInfo();
-        if (world::rain.on || (world::storm.on && world::storm.rain) || rs.live > 0) {
-            std::string st = F("%d / %d", rs.live, rs.want);
-            if (rs.failed) st += L(" · abgebrochen (Log)", " · stopped (log)");
-            else if (!rs.defOk) st += L(" · Wasser-Partikel fehlen", " · water particles missing");
-            if (!rs.lodOk) st += L(" · Auto-Partikel sind aus!", " · car particles are off!");
-            if (rs.covered) st += L(" · überdacht", " · covered");
-            m.Info(L("  Tropfen", "  Drops"), st.c_str(), L("Tropfen in der Luft / gewollt. Die Effekte des Spiels (Staub, Funken) dürfen Tropfen verdrängen.", "Drops in the air / wanted. The game's own effects (dust, sparks) may push drops out."));
-            std::string ps = F(L("%d von %d frei", "%d of %d free"), rs.poolFree, rs.pool);
-            if (rs.pool <= 450) ps += L(" · nicht vergrößert (Log)", " · not enlarged (log)");
-            m.Info(L("  Partikel-Speicher", "  Particle pool"), ps.c_str(),
-                   L("Alle Partikel des Spiels teilen sich diesen Speicher (Original: 450). Der Regen nimmt nur freie Plätze und lässt immer 256 für Staub, Funken und Gischt übrig.",
-                     "All of the game's particles share this pool (original: 450). The rain only takes free slots and always leaves 256 for dust, sparks and spray."));
-            bool ch = false;
-            ch |= m.Float(L("  Stärke", "  Amount"), world::rain.amount, 0.05f, 1.0f, 0.05f, "%.2f");
-            ch |= m.Int(L("  Tropfen höchstens", "  Drops at most"), world::rain.maxDrops, 40, 1500, 20, "%d",
-                        L("Anteil am Partikel-Speicher (4096 Plätze für alles, im Original 450). Mehr = dichter. Die Effekte des Spiels behalten immer ihren Platz.", "Share of the particle pool (4096 slots for everything, 450 originally). More = denser. The game's own effects always keep their room."));
-            ch |= m.Float(L("  Blase", "  Bubble"), world::rain.radius, 5.0f, 20.0f, 0.5f, "%.1f m",
-                          L("Halbe Breite des Regen-Kastens um die Kamera (er liegt zum größten Teil vor ihr). Kleiner = dichter.", "Half width of the rain box around the camera (most of it lies in front). Smaller = denser."));
-            ch |= m.Float(L("  Fallgeschwindigkeit", "  Fall speed"), world::rain.speed, 3.0f, 30.0f, 0.5f, "%.1f m/s");
-            ch |= m.Float(L("  Schlierenlänge", "  Streak length"), world::rain.streak, 0.0f, 3.0f, 0.1f, "%.1f m",
-                          L("Wie lang ein Tropfen im Stand als Strich ist. Das Menü setzt den Anfang jeder Schliere selbst (geprüft gegen die Rechnung des Spiels). 0 = wie das Spiel: nur die Bewegung eines Bildes, sehr kurz.",
-                            "How long a drop is drawn as a line when standing still. The menu sets where each streak starts (checked against the game's own math). 0 = like the game: one frame of motion, very short."));
-            ch |= m.Float(L("  Kamera-Mitnahme", "  Camera motion"), world::rain.motion, 0.0f, 2.0f, 0.1f, "%.1f",
-                          L("Wie stark die Bewegung der Kamera die Schlieren zieht. 1 = echt: beim Fahren schießen die Tropfen auf dich zu, im Stand fallen sie gerade. 0 = immer gerade nach unten.",
-                            "How much the camera's movement draws the streaks out. 1 = real: driving, the drops rush at you, standing still they fall straight. 0 = always straight down."));
-            if (rs.streaks < 0) m.Info(L("    ", "    "), L("aus - Kamera-Rechnung passt nicht (Log)", "off - camera math does not match (log)"));
-            ch |= m.Float(L("  Tropfen-Dicke", "  Drop width"), world::rain.size, 0.004f, 0.15f, 0.002f, "%.3f m");
-            ch |= m.Float(L("  Deckkraft", "  Opacity"), world::rain.opacity, 0.1f, 1.0f, 0.05f, "%.2f",
-                          L("Die Farbe kommt vom Licht der Szene (Nebelfarbe, auch bei Blitzen) - nachts sind die Tropfen dunkler.", "The colour comes from the scene's light (fog colour, also with lightning) - at night the drops are darker."));
-            ch |= m.Float(L("  Wind", "  Wind"), world::rain.wind, 0.0f, 20.0f, 0.5f, "%.1f m/s", L("Schräger Regen. Ein Gewitter legt 3 m/s drauf.", "Slanted rain. A storm adds 3 m/s."));
-            if (world::rain.wind > 0.0f || world::storm.on) ch |= m.Float(L("  Windrichtung", "  Wind direction"), world::rain.windDir, 0.0f, 359.0f, 15.0f, "%.0f°");
-            static const char* const kTex[] = {"0000", "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010",
-                                               "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020"};
-            auto TexName = [&](int t) { return t < 0 ? std::string(L("Wasser (Spiel)", "Water (game)")) : std::string("particle.fsh ") + kTex[t]; };
-            ch |= m.Int(L("  Textur", "  Texture"), world::rain.art, -1, 20, 1, TexName(world::rain.art).c_str(),
-                        L("Welches Bild des Spiels zur Schliere gezogen wird. 0003 ist eine weiche Wolke, -1 nimmt das Bild der Wasser-Partikel.", "Which of the game's images is stretched into the streak. 0003 is a soft cloud, -1 takes the water particles' image."));
-            ch |= m.Toggle(L("  Tropfen auf der Kamera", "  Drops on the camera"), world::rain.lens,
-                           L("Die Wasser-Spritzer des Spiels auf dem Bild: Tropfen, die direkt hinter der Kamera durchfallen, bleiben kurz auf der Linse. Wer durch den Regen fährt, sammelt mehr ein. Nicht in Tunneln. Braucht volle Auto-Partikel.",
-                             "The game's own water splatters on the picture: drops falling right behind the camera stick to the lens for a moment. Driving through the rain collects more. Not in tunnels. Needs full car particles."));
-            if (world::rain.lens) {
-                ch |= m.Float(L("    dazu pro Sekunde", "    Extra per second"), world::rain.lensRate, 0.0f, 8.0f, 0.5f, "%.1f");
-                ch |= m.Float(L("    Größe", "    Size"), world::rain.lensSize, 0.03f, 0.3f, 0.01f, "%.2f");
-                ch |= m.Int(L("    Textur", "    Texture"), world::rain.lensArt, -1, 20, 1, TexName(world::rain.lensArt).c_str(),
-                            L("-1 = der Spritzer der Wasser-Partikel (wenn die Strecke einen hat, sonst 0003).", "-1 = the water particles' splatter (if the track has one, else 0003)."));
-                if (!rs.lensOk && rs.defOk) m.Info(L("    ", "    "), L("kein Spritzer-Bild gefunden", "no splatter image found"));
-            }
-            ch |= m.Toggle(L("  Grauer Himmel", "  Grey sky"), world::rain.grey, L("Mit dem Regen wird das Licht grauer und dunkler und der Nebel dichter (etwas weniger als im Gewitter).", "With the rain the light gets greyer and darker and the fog thicker (a little less than in a storm)."));
-            // wet road: the game's own wet-road surface (kSurface_WetPaved)
-            ch |= m.Toggle(L("  Reifen-Gischt", "  Tyre spray"), world::rain.spray,
-                           L("Das Spiel hat einen eigenen Belag \"nasser Asphalt\" (wie Wasser: Gischt hinter jedem Rad ab 8 km/h). Bei Regen leihen sich Asphalt, Beton, Holz, Pflaster und Metall seine Gischt - für alle Autos. Im Gewitter stärker, in Tunneln trocken.",
-                             "The game has its own \"wet road\" surface (like water: spray behind every wheel from 8 km/h). In the rain asphalt, concrete, wood, cobbles and metal borrow its spray - for all cars. Stronger in a storm, dry in tunnels."));
-            if (world::rain.spray)
-                ch |= m.Float(L("    Stärke", "    Strength"), world::rain.sprayAmt, 0.0f, 2.0f, 0.1f, "%.1f",
-                              L("1 = so stark wie der nasse Asphalt des Spiels. Gewitter +60 %.", "1 = as strong as the game's own wet road. Storm +60 %."));
-            ch |= m.Float(L("  Nässe: weniger Haftung", "  Wet: less grip"), world::rain.wetGrip, 0.0f, 0.6f, 0.05f, "%.2f",
-                          L("Wie viel von der geringeren Haftung des nassen Asphalts die Straße übernimmt (1 wäre halbe Haftung). 0.15 = rund 8 % weniger, im Gewitter 11 %. Gilt für alle Autos, auch die KI. Das Replay fährt mit genau der Haftung der Aufnahme, auch wenn du den Regen inzwischen umgestellt hast.",
-                            "How much of the wet road's lower grip the road takes on (1 would be half the grip). 0.15 = about 8 % less, 11 % in a storm. For all cars, the AI too. A replay drives on exactly the grip of its recording, even if you changed the rain since."));
-            if (rs.surfOk < 0) m.Info(L("    ", "    "), L("Belag-Tabelle unerwartet - aus (Log)", "surface table unexpected - off (log)"));
-            ch |= m.Toggle(L("  Regenrauschen", "  Rain noise"), world::rain.noise,
-                           L("Einen Regen-Ton hat das Spiel nicht. Das Rauschen ist ein Wasser-Klang der Strecke selbst (Alpine: Staudamm, Tropics: Wasserfall, Parkland: Fluss, Mediterranean: Wellen), als Klang-Punkt direkt über der Kamera - überall hörbar, solange es regnet.",
-                             "The game has no rain sound. The noise is one of the track's own water sounds (Alpine: dam, Tropics: waterfall, Parkland: river, Mediterranean: waves), as a sound point right above the camera - heard everywhere while it rains."));
-            if (world::rain.noise) {
-                ch |= m.Float(L("    Lautstärke", "    Volume"), world::rain.noiseVol, 0.0f, 1.0f, 0.05f, "%.2f");
-                std::string src = world::rain.noiseSfx < 0 ? (rs.loopSfx >= 0 ? F(L("Strecke: Klang %d", "track: sound %d"), rs.loopSfx) : std::string(L("Strecke (auto)", "track (auto)")))
-                                                           : F(L("Klang %d", "sound %d"), world::rain.noiseSfx);
-                ch |= m.Int(L("    Klang", "    Sound"), world::rain.noiseSfx, -1, 127, 1, src.c_str(),
-                            L("-1 = automatisch pro Strecke. Sonst die Nummer eines Dauer-Klangs aus audiopts.ini der Strecke (Alpine 2/3 Fluss, 4/5 Staudamm; Tropics 1/2 Wasserfall; Parkland 18/19 Bach, 20/21 Fluss; Mediterranean 64-66 Wellen). Nummern, die die Strecke nicht hat, bleiben stumm.",
-                              "-1 = automatic per track. Else the number of a looping sound from the track's audiopts.ini (Alpine 2/3 river, 4/5 dam; Tropics 1/2 waterfall; Parkland 18/19 stream, 20/21 river; Mediterranean 64-66 waves). Numbers the track does not have stay silent."));
-                if (rs.loopSfx == -1 && world::rain.noiseSfx < 0) m.Info(L("    ", "    "), L("Strecke nicht erkannt - Klang von Hand wählen", "track not recognised - pick a sound by hand"));
-                ch |= m.Toggle(L("    Wind dazu", "    Plus wind"), world::rain.noiseWind,
-                               L("Zusätzlich die Wind-Schleife des Spiels (Tunnel / Brücken), im Gewitter in Böen.", "Also the game's wind loop (tunnels / bridges), gusting in a storm."));
-                if (world::rain.noiseWind)
-                    ch |= m.Int(L("    Wind-Tonhöhe", "    Wind pitch"), world::rain.noisePitch, 16, 100, 2, "%d",
-                                L("Das Spiel: 64 im Tunnel, 44 bis 84 auf Brücken.", "The game: 64 in tunnels, 44 to 84 on bridges."));
-                if (!rs.noiseHooked) m.Info(L("    ", "    "), L("Hook fehlt (Log)", "hook missing (log)"));
-            }
-            if (ch) SaveSettings();
-        }
+void SnowPage(Menu& m) {
+    m.Title(L("SCHNEE EINSTELLEN", "SNOW SETUP"));
+    world::SnowCfg& s = world::snow;
+    world::RainState rs = world::RainInfo();
+    world::SnowState ss = world::SnowInfo();
+    bool ch = false;
+    m.Section(L("Flocken", "Flakes"));
+    ch |= m.Int(L("Flocken höchstens", "Flakes at most"), s.maxFlakes, 40, 3000, 50, "%d",
+                L("Anteil am Partikel-Speicher des Spiels (4096 Plätze für alles).", "Share of the game's particle pool (4096 slots for everything)."));
+    ch |= m.Float(L("Blase", "Bubble"), s.radius, 5.0f, 20.0f, 0.5f, "%.1f m", L("Halbe Breite des Kastens um die Kamera, in dem es schneit. Kleiner = dichter.", "Half width of the box around the camera it snows in. Smaller = denser."));
+    ch |= m.Float(L("Fallgeschwindigkeit", "Fall speed"), s.speed, 0.4f, 6.0f, 0.1f, "%.1f m/s");
+    ch |= m.Float(L("Treiben", "Drift"), s.sway, 0.0f, 3.0f, 0.1f, "%.1f m/s", L("Wie weit die Flocken beim Fallen hin und her treiben.", "How far the flakes drift about while falling."));
+    ch |= m.Float(L("Flockengröße", "Flake size"), s.size, 0.005f, 0.1f, 0.002f, "%.3f m");
+    ch |= m.Float(L("Deckkraft", "Opacity"), s.opacity, 0.1f, 1.0f, 0.05f, "%.2f");
+    ch |= m.Int(L("Bild der Flocke", "Flake image"), s.art, 0, 20, 1, F("particle.fsh %04d", s.art).c_str(),
+                L("0019 ist ein ausgefranster weißer Stern, 0003 eine weiche Wolke. Alle Bilder stammen aus dem Spiel.", "0019 is a frayed white star, 0003 a soft cloud. All images come from the game."));
+    m.Section(L("Schneedecke", "Snow cover"));
+    ch |= m.Float(L("Deckung", "Coverage"), s.cover, 0.1f, 1.0f, 0.05f, "%.2f", L("Wie weiß Wiesen, Erde und Dächer werden.", "How white grass, earth and roofs become."));
+    ch |= m.Float(L("Auf der Straße", "On the road"), s.road, 0.0f, 1.0f, 0.05f, "%.2f", L("Anteil davon auf Straßen und Pflaster. 0 = geräumt.", "Share of that on roads and paving. 0 = cleared."));
+    ch |= m.Float(L("Bäume und Felsen", "Trees and rock"), s.trees, 0.0f, 1.0f, 0.05f, "%.2f");
+    ch |= m.Float(L("Weiß nach", "White after"), s.settle, 0.0f, 300.0f, 5.0f, "%.0f s",
+                  L("So lange dauert es, bis alles weiß ist. Ein Rennen, das im Schnee startet, ist sofort weiß. Nach dem Ausschalten taut es in 15 s.", "How long it takes until everything is white. A race that starts in snow is white at once. After switching off it thaws in 15 s."));
+    m.Section(L("Räder und Wind", "Wheels and wind"));
+    ch |= m.Float(L("Schneefahne", "Snow spray"), s.sprayAmt, 0.0f, 2.0f, 0.1f, "%.1f", L("Wie viel Schnee die Räder aufwirbeln.", "How much snow the wheels throw up."));
+    ch |= m.Toggle(L("Windgeräusch", "Wind noise"), s.noise, L("Die Wind-Schleife des Spiels, leise und in Böen.", "The game's wind loop, quietly and in gusts."));
+    m.Section(L("Zustand", "Status"));
+    m.Info(L("Flocken", "Flakes"), F("%d / %d%s", rs.snow ? rs.live : 0, rs.snow ? rs.want : 0, rs.failed ? L(" · abgebrochen (Log)", " · stopped (log)") : "").c_str());
+    m.Info(L("Schneedecke", "Snow cover"), F("%.0f %% · %d / %d", ss.cover * 100.0f, ss.white, ss.textures).c_str(), L("Wie weit es zugeschneit ist, dazu weiße / bekannte Texturen der Strecke.", "How far it has snowed in, plus white / known textures of the track."));
+    m.Info(L("Strecke", "Track"), ss.groundFailed ? L("abgebrochen (Log)", "stopped (log)") : ss.area ? ss.area : L("nicht erkannt", "not recognised"));
+    m.Info("emitter_snow", ss.emitter ? L("geladen", "loaded") : L("nicht geladen", "not loaded"),
+           L("Die Schnee-Partikel der Entwickler: fertig in den Dateien, aber nie eingebunden. Ohne sie nehmen die Räder die Wasser-Gischt.", "The developers' snow particles: finished in the files but never hooked up. Without them the wheels use the water spray."));
+    if (ch) SaveSettings();
+}
 
-        if (hooks & 1) {
-            m.Section(L("NEBEL", "FOG"));
-            if (m.Toggle(L("Nebel anpassen", "Custom fog"), world::fog.on,
-                         L("Überschreibt den Nebel der Strecke direkt bevor das Spiel ihn an die Grafik gibt (0x436640). Startet mit den Werten der Strecke. Wirkt auch bei niedriger Grafikqualität, wo das Spiel den Nebel sonst abschaltet.",
-                           "Overrides the track's fog right before the game hands it to the renderer (0x436640). Starts from the track's values. Also works at low graphics quality, where the game otherwise switches fog off.")) &&
-                world::fog.on)
-                world::SeedFog();
-            if (world::fog.on) {
-                m.Toggle(L("Nebel an", "Fog on"), world::fog.enabled);
-                m.Float(L("Dichte", "Density"), world::fog.density, 0.0f, 4.0f, 0.02f, "%.2f",
-                        L("Wie dicht der Nebel ist. Die Strecken nutzen 0.08 bis 1.0. Ab etwa 1.5 wird es Nebelsuppe.",
-                          "How thick the fog is. The tracks use 0.08 to 1.0. From about 1.5 on it gets really thick."));
-                m.Float(L("Himmel-Nebel", "Sky fog"), world::fog.sky, 0.0f, 0.5f, 0.005f, "%.3f",
-                        L("Wie stark der Himmel im Nebel verschwindet (Faktor auf die Dichte). Die Strecken nutzen 0 bis 0.03 - höher färbt den Himmel in die Nebelfarbe.",
-                          "How much the sky disappears in the fog (factor on the density). The tracks use 0 to 0.03 - higher paints the sky in the fog colour."));
-                m.Int(L("Rot", "Red"), world::fog.r, 0, 255, 5, "%d");
-                m.Int(L("Grün", "Green"), world::fog.g, 0, 255, 5, "%d");
-                m.Int(L("Blau", "Blue"), world::fog.b, 0, 255, 5, "%d");
-            }
-            int rgb[3];
-            float d, sk;
-            bool q;
-            if (world::TrackFog(rgb, d, sk, q))
-                m.Info(L("Nebel der Strecke", "Track fog"), F(L("RGB %d/%d/%d · Dichte %.2f · Himmel %.3f%s", "RGB %d/%d/%d · density %.2f · sky %.3f%s"),
-                                                            rgb[0], rgb[1], rgb[2], d, sk, q ? "" : L(" · aus (Grafikqualität)", " · off (graphics quality)")).c_str(),
-                       L("Kommt aus drvpath.ini und wechselt zwischen den Streckenabschnitten.", "Comes from drvpath.ini and changes between track sections."));
-        }
+void WeatherPage(Menu& m) {
+    const bool de = S.lang == 1;
+    m.Title(L("WETTER & TAGESZEIT", "WEATHER & TIME OF DAY"));
+    if (!game::Ok()) return;
+    unsigned hooks = world::Installed();
+    static int preset = 0;
+    const char* presets[world::PRESET_COUNT];
+    for (int i = 0; i < world::PRESET_COUNT; ++i) presets[i] = world::PresetName(i, de);
+    if (m.List(L("Stimmung", "Mood"), preset, presets, world::PRESET_COUNT,
+               L("Fertige Mischungen aus Nebel, Licht und Scheinwerfern - nur mit den Mitteln des Spiels. In den Unterpunkten kannst du nachjustieren. Die Strecke hat ihr Licht in den Texturen: Licht und Sonne wirken auf Autos und Schatten, der Nebel auf alles.",
+                 "Ready-made mixes of fog, light and headlights - using only the game's own systems. Fine-tune them below. The track has its lighting baked into its textures: light and sun affect cars and shadows, fog affects everything.")))
+        world::ApplyPreset(preset);
 
-        m.Section(L("LICHT & SONNE", "LIGHT & SUN"));
-        if (m.Toggle(L("Licht anpassen", "Custom light"), world::light.on,
-                     L("Umgebungslicht, Sonnenfarbe und Sonnenrichtung des Levels (WorldLightManager). Wirkt auf Autos und ihre Schatten - die Strecke selbst hat ihr Licht in den Texturen.",
-                       "The level's ambient light, sun colour and sun direction (WorldLightManager). Affects cars and their shadows - the track has its lighting baked into its textures.")) &&
-            world::light.on)
-            world::SeedLight();
-        if (world::light.on) {
-            const char* tints[world::TINT_COUNT];
-            for (int i = 0; i < world::TINT_COUNT; ++i) tints[i] = world::TintName(i, de);
-            m.Float(L("Umgebungslicht", "Ambient light"), world::light.ambient, 0.0f, 2.0f, 0.05f, "x%.2f");
-            m.List(L("Farbe Umgebung", "Ambient colour"), world::light.ambientTint, tints, world::TINT_COUNT);
-            m.Float(L("Sonnenlicht", "Sunlight"), world::light.sun, 0.0f, 2.0f, 0.05f, "x%.2f");
-            m.List(L("Farbe Sonne", "Sun colour"), world::light.sunTint, tints, world::TINT_COUNT);
-            m.Float(L("Sonne Richtung", "Sun direction"), world::light.azimuth, 0.0f, 355.0f, 5.0f, "%.0f°",
-                    L("Himmelsrichtung der Sonne. Die Schatten der Autos drehen mit.", "Compass direction of the sun. The cars' shadows turn with it."));
-            m.Float(L("Sonne Höhe", "Sun height"), world::light.elevation, 2.0f, 89.0f, 1.0f, "%.0f°",
-                    L("Tief stehende Sonne = lange Schatten.", "Low sun = long shadows."));
-        }
-        if (m.Float(L("Schatten: Sonne mindestens", "Shadows: sun at least"), world::shadowMinSun, 1.0f, 60.0f, 1.0f, "%.0f°",
-                    L("Die Auto-Schatten fallen entlang der Sonnenposition des Levels (0x5427D0). Steht sie fast am Horizont (Abendrot, Nacht, Tageszeit-Lauf), werden die Schatten endlos lang, laufen über die Karte und kippen an Hängen. Für die Schatten steht die Sonne deshalb nie tiefer als dieser Wert - das Licht auf den Autos bleibt wie eingestellt, und ohne eigene Licht-Einstellungen ändert sich nichts. 15° = deutlich lang, aber heil; kleiner = dramatischer, ganz kleine Werte bringen den Fehler zurück.",
-                      "The car shadows are cast along the level's sun position (0x5427D0). When it sits near the horizon (sunset, night, day cycle) the shadows grow endlessly long, run across the map and flip on slopes. So for the shadows the sun never stands lower than this value - the light on the cars stays as set, and without own light settings nothing changes. 15° = clearly long but intact; lower = more dramatic, very small values bring the bug back.")))
+    m.Section(L("TAGESZEIT", "Time of day"));
+    m.Toggle(L("Tageszeit-Lauf", "Day cycle"), world::day.on,
+             L("Eine Uhr fährt Licht und Nebel durch den Tag, die Sonne wandert und die Auto-Schatten drehen mit. Solange sie an ist, ruhen Stimmung, Nebel und Licht. Die Häuser haben ihr Tageslicht in den Texturen und ändern sich kaum.",
+                 "A clock drives light and fog through the day, the sun moves and the car shadows turn with it. While it is on, mood, fog and light settings rest. The buildings have daylight baked into their textures and hardly change."));
+    if (world::day.on) {
+        int hh = (int)world::day.hour, mm = (int)((world::day.hour - hh) * 60.0f);
+        m.Info(L("  Jetzt", "  Now"), F("%02d:%02d · %s", hh, mm, world::DayPhase(de)).c_str());
+        m.Toggle(L("  Uhr läuft", "  Clock runs"), world::day.run, L("Aus = die Uhrzeit bleibt stehen (z. B. für Screenshots im Abendrot).", "Off = the time stands still (e.g. for screenshots at sunset)."));
+        m.Float(L("  Uhrzeit", "  Time"), world::day.hour, 0.0f, 23.75f, 0.25f, "%.2f h", L("0 = Mitternacht, 12.5 = das Licht der Strecke, 19 = Sonnenuntergang.", "0 = midnight, 12.5 = the track's own light, 19 = sunset."));
+        m.Float(L("  Ein Tag dauert", "  A day lasts"), world::day.minutes, 1.0f, 120.0f, 1.0f, "%.0f min",
+                L("Spielzeit: Pause hält die Uhr an, Zeitlupe verlangsamt sie.", "Game time: pausing stops the clock, slow motion slows it down."));
+        m.Toggle(L("  Scheinwerfer automatisch", "  Automatic headlights"), world::day.autoLights,
+                 L("Alle Scheinwerfer an von der Dämmerung bis zum Morgen und im Gewitter - nur wenn du sie nicht selbst eingestellt hast.", "All headlights on from dusk to dawn and in a storm - only if you have not set them yourself."));
+    }
+    m.Section(L("REGEN", "RAIN"));
+    m.Toggle(L("Regen", "Rain"), world::rain.on,
+             L("Regen aus den Partikeln des Spiels rund um die Kamera, auch in Freecam und Kino-Kamera. In Tunneln bleibt es trocken. Blendet über 4 s ein und aus.",
+                 "Rain from the game's own particles around the camera, also in the freecam and the cinema camera. Tunnels stay dry. Fades in and out over 4 s."));
+    world::RainState rs = world::RainInfo();
+    if (world::rain.on || (world::storm.on && world::storm.rain) || rs.live > 0) {
+        bool ch = false;
+        ch |= m.Float(L("  Stärke", "  Amount"), world::rain.amount, 0.05f, 1.0f, 0.05f, "%.2f");
+        ch |= m.Float(L("  Wind", "  Wind"), world::rain.wind, 0.0f, 20.0f, 0.5f, "%.1f m/s", L("Schräger Regen. Ein Gewitter legt 3 m/s drauf.", "Slanted rain. A storm adds 3 m/s."));
+        if (world::rain.wind > 0.0f || world::storm.on) ch |= m.Float(L("  Windrichtung", "  Wind direction"), world::rain.windDir, 0.0f, 359.0f, 15.0f, "%.0f°");
+        ch |= m.Toggle(L("  Tropfen auf der Kamera", "  Drops on the camera"), world::rain.lens,
+                       L("Die Wasser-Spritzer des Spiels auf dem Bild: Tropfen, die direkt hinter der Kamera durchfallen, bleiben kurz auf der Linse. Wer durch den Regen fährt, sammelt mehr ein. Nicht in Tunneln. Braucht volle Auto-Partikel.",
+                         "The game's own water splatters on the picture: drops falling right behind the camera stick to the lens for a moment. Driving through the rain collects more. Not in tunnels. Needs full car particles."));
+        ch |= m.Toggle(L("  Grauer Himmel", "  Grey sky"), world::rain.grey, L("Mit dem Regen wird das Licht grauer und dunkler und der Nebel dichter (etwas weniger als im Gewitter).", "With the rain the light gets greyer and darker and the fog thicker (a little less than in a storm)."));
+        // wet road: the game's own wet-road surface (kSurface_WetPaved)
+        ch |= m.Toggle(L("  Reifen-Gischt", "  Tyre spray"), world::rain.spray,
+                       L("Das Spiel hat einen eigenen Belag \"nasser Asphalt\" (wie Wasser: Gischt hinter jedem Rad ab 8 km/h). Bei Regen leihen sich Asphalt, Beton, Holz, Pflaster und Metall seine Gischt - für alle Autos. Im Gewitter stärker, in Tunneln trocken.",
+                         "The game has its own \"wet road\" surface (like water: spray behind every wheel from 8 km/h). In the rain asphalt, concrete, wood, cobbles and metal borrow its spray - for all cars. Stronger in a storm, dry in tunnels."));
+        ch |= m.Float(L("  Nässe: weniger Haftung", "  Wet: less grip"), world::rain.wetGrip, 0.0f, 0.6f, 0.05f, "%.2f",
+                      L("Wie viel von der geringeren Haftung des nassen Asphalts die Straße übernimmt (1 wäre halbe Haftung). 0.15 = rund 8 % weniger, im Gewitter 11 %. Gilt für alle Autos, auch die KI. Das Replay fährt mit genau der Haftung der Aufnahme, auch wenn du den Regen inzwischen umgestellt hast.",
+                        "How much of the wet road's lower grip the road takes on (1 would be half the grip). 0.15 = about 8 % less, 11 % in a storm. For all cars, the AI too. A replay drives on exactly the grip of its recording, even if you changed the rain since."));
+        if (rs.surfOk < 0) m.Info(L("    ", "    "), L("Belag-Tabelle unerwartet - aus (Log)", "surface table unexpected - off (log)"));
+        ch |= m.Toggle(L("  Regenrauschen", "  Rain noise"), world::rain.noise,
+                       L("Einen Regen-Ton hat das Spiel nicht. Das Rauschen ist ein Wasser-Klang der Strecke selbst (Alpine: Staudamm, Tropics: Wasserfall, Parkland: Fluss, Mediterranean: Wellen), als Klang-Punkt direkt über der Kamera - überall hörbar, solange es regnet.",
+                         "The game has no rain sound. The noise is one of the track's own water sounds (Alpine: dam, Tropics: waterfall, Parkland: river, Mediterranean: waves), as a sound point right above the camera - heard everywhere while it rains."));
+        if (ch) SaveSettings();
+        m.Sub(L("Regen fein einstellen", "Fine-tune the rain"), RainPage, L("Aussehen der Tropfen, Spritzer auf der Linse, Gischt und Klang.", "Look of the drops, splashes on the lens, spray and sound."));
+    }
+
+    m.Section(L("Schnee", "Snow"));
+    m.Toggle(L("Schnee", "Snow"), world::snow.on,
+             L("Schneefall, weiße Landschaft und glatte Straße. Ersetzt den Regen; mit Gewitter wird es ein Schneesturm. Das Spiel hat dafür einen fertigen Belag und fertige Partikel, die nie benutzt wurden.",
+               "Falling snow, a white landscape and a slippery road. Replaces the rain; with a thunderstorm it becomes a blizzard. The game has a finished surface and finished particles for it that were never used."));
+    if (world::snow.on) {
+        world::SnowCfg& s = world::snow;
+        bool ch = false;
+        ch |= m.Float(L("  Stärke", "  Amount"), s.amount, 0.05f, 1.0f, 0.05f, "%.2f");
+        ch |= m.Float(L("  Wind", "  Wind"), s.wind, 0.0f, 20.0f, 0.5f, "%.1f m/s", L("Ein Gewitter legt 9 m/s drauf.", "A storm adds 9 m/s."));
+        if (s.wind > 0.0f || world::storm.on) ch |= m.Float(L("  Windrichtung", "  Wind direction"), s.windDir, 0.0f, 359.0f, 15.0f, "%.0f°");
+        ch |= m.Toggle(L("  Schnee bleibt liegen", "  Snow settles"), s.ground,
+                       L("Schneetexturen hat das Spiel nicht. Das Menü färbt die Texturen der Strecke im Speicher weiß: Wiesen, Erde, Dächer, Felsen, Bäume und etwas Straße. Die Spieldateien bleiben unberührt.",
+                         "The game has no snow textures. The menu turns the track's own textures white in memory: grass, earth, roofs, rock, trees and some of the road. The game files are not touched."));
+        ch |= m.Float(L("  Glätte", "  Slippery"), s.slip, 0.0f, 1.0f, 0.05f, "%.2f",
+                      L("Wie viel vom Schnee-Belag des Spiels die Strecke übernimmt. 0.30 = rund ein Viertel weniger Haftung, 1 = nur noch ein Zehntel. Gilt für alle Autos, auch die KI. Das Replay fährt mit der Haftung der Aufnahme.",
+                        "How much of the game's snow surface the track takes on. 0.30 = about a quarter less grip, 1 = only a tenth left. For all cars, the AI too. A replay drives on the grip of its recording."));
+        ch |= m.Toggle(L("  Schneefahne an den Rädern", "  Snow behind the wheels"), s.spray);
+        ch |= m.Toggle(L("  Heller, grauer Himmel", "  Bright grey sky"), s.grey);
+        if (ch) SaveSettings();
+        m.Sub(L("Schnee fein einstellen", "Fine-tune the snow"), SnowPage, L("Flocken, Schneedecke, Räder und Wind.", "Flakes, snow cover, wheels and wind."));
+    }
+
+    m.Section(L("GEWITTER", "THUNDERSTORM"));
+    m.Toggle(L("Gewitter", "Thunderstorm"), world::storm.on,
+             L("Dunkel, grau, dichter Nebel - und in Abständen zucken Blitze: ein kurzer Lichtstoß auf alle Autos und ein greller, blauweißer Nebel über die ganze Szene (Strecke und Himmel), oft mit Nachblitz. Bringt den Regen mit (abschaltbar). Blendet über 3 s ein und aus.",
+               "Dark, grey, thick fog - and every now and then lightning strikes: a short burst of light on all cars and a bright, blue-white fog over the whole scene (track and sky), often with a second strike. Brings the rain along (can be switched off). Fades in and out over 3 s."));
+    if (world::storm.on) {
+        m.Float(L("  Blitze etwa alle", "  Lightning about every"), world::storm.every, 2.0f, 60.0f, 1.0f, "%.0f s");
+        m.Float(L("  Verdunkeln", "  Darken"), world::storm.dark, 0.0f, 1.0f, 0.1f, "x%.1f", L("0 = nur Blitze, 1 = richtig düster.", "0 = lightning only, 1 = really gloomy."));
+        if (m.Toggle(L("  mit Regen", "  With rain"), world::storm.rain, L("Das Gewitter bringt den Regen mit, so wie er oben eingestellt ist.", "The storm brings the rain along, as set up above.")))
             SaveSettings();
-
-        m.Section(L("SICHTBARKEIT", "VISIBILITY"));
-        if (hooks & 8) {
-            m.Toggle(L("Dein Auto unsichtbar", "Your car invisible"), world::vis.hidePlayer,
-                     L("Das Spiel überspringt Modell, Schatten und Lichter deines Autos (0x42B988). Physik und Kollision bleiben - gut für Aufnahmen mit Autopilot und Freecam. Qualm und Bremsspuren entstehen weiter.",
-                       "The game skips your car's model, shadow and lights (0x42B988). Physics and collision stay - good for shots with autopilot and freecam. Smoke and skid marks still appear."));
-            m.Toggle(L("Andere Autos unsichtbar", "Other cars invisible"), world::vis.hideOthers,
-                     L("Blendet alle anderen Autos aus. Sie fahren und kollidieren weiter.", "Hides all other cars. They keep driving and colliding."));
-        }
-        m.Toggle(L("Auto-Partikel", "Car particles"), world::vis.carParticles,
-                 L("Qualm, Funken, Staub und Gras von den Autos (LOD-Schalter des Spiels).", "Smoke, sparks, dust and grass from the cars (the game's LOD switches)."));
-        m.Toggle(L("Welt-Partikel", "World particles"), world::vis.worldParticles,
-                 L("Effekte der Strecke (der Startschalter -noparticles). Vorhandene verschwinden erst nach und nach.", "Track effects (the -noparticles start switch). Existing ones fade out over time."));
-        m.Toggle(L("Neue Bremsspuren", "New skid marks"), world::vis.skidGenerate);
-        m.Toggle(L("Bremsspuren anzeigen", "Show skid marks"), world::vis.skidDraw,
-                 L("Blendet alle Bremsspuren aus, ohne sie zu löschen - wieder an, und sie sind zurück.", "Hides all skid marks without deleting them - switch back on and they return."));
-        if (m.Action(L("Bremsspuren löschen", "Delete skid marks"),
-                     L("Entfernt alle Bremsspuren der Strecke mit der Löschfunktion des Spiels (0x4CED50) - für saubere Aufnahmen. Lässt sich nicht rückgängig machen.",
-                       "Removes every skid mark on the track with the game's own delete function (0x4CED50) - for clean shots. Cannot be undone.")))
-            world::ClearSkids(), m.Notify(L("Bremsspuren gelöscht", "Skid marks deleted"));
-        if (hooks & 32)
-            m.Toggle(L("Streckenlichter", "Track lights"), world::vis.trackGlows,
-                     L("Die Leucht-Punkte der Strecke (Laternen, Lampen aus lightglow.dat). Nicht jede Strecke hat welche - z. B. Alpine Abschnitt 2, Mediterranean 5/11, Parkland 6/15/20.",
-                       "The track's light glows (street lamps, lamps from lightglow.dat). Not every track has them - e.g. Alpine section 2, Mediterranean 5/11, Parkland 6/15/20."));
-        m.Float(L("Größe Streckenlichter", "Track light size"), world::vis.glowSize, 0.25f, 6.0f, 0.25f, "x%.2f",
-                L("Macht die Laternen größer, z. B. für die Stimmung „Nacht“. Das Spiel rechnet Größe = Abstand / GlowScale + GlowDistScale (lighting.ini, 0x540660) - beide Werte werden skaliert.",
-                  "Makes the street lamps bigger, e.g. for the night mood. The game computes size = distance / GlowScale + GlowDistScale (lighting.ini, 0x540660) - both are scaled."));
-        {
-            float gf = world::GameFar();
-            m.Float(L("Sichtweite", "View distance"), world::vis.viewDist, 0.5f, 4.0f, 0.25f, "x%.2f",
-                    (std::string(L("Hintere Clip-Ebene aller Kameras (0x40D620). Weiter sieht man nur, was geladen ist: das Spiel hält drei Streckenabschnitte und zeichnet Autos bis ca. 300 m. Wirkt vor allem auf langen Geraden und mit der Freecam. Wert des Spiels: ",
-                                   "Far clipping plane of every camera (0x40D620). You only see further what is loaded: the game keeps three track sections and draws cars up to about 300 m. Mostly visible on long straights and with the freecam. The game's value: ")) +
-                     (gf > 0.0f ? F("%.0f m", gf) : std::string("-")) + ".").c_str());
-        }
-        m.Toggle(L("Himmel", "Sky"), world::vis.sky,
-                 L("Aus = das Spiel zeichnet die Himmelskuppel nicht (sky+0xC8). Dahinter liegt die Hintergrundfarbe (siehe unten).",
-                   "Off = the game skips the sky dome (sky+0xC8). Behind it is the background colour (see below)."));
-        static const char* const kBgDe[] = {"wie im Spiel (Oliv)", "Nebelfarbe", "Schwarz"};
-        static const char* const kBgEn[] = {"as in the game (olive)", "fog colour", "black"};
-        m.List(L("Hintergrundfarbe", "Background colour"), world::vis.background, de ? kBgDe : kBgEn, 3,
-               L("Die Farbe, mit der das Spiel das Bild löscht - fest im Code als Oliv 0x3A4D3A (0x4D6BE0). Sichtbar bei „Himmel aus“. Nebelfarbe = nahtlose Nebelwand, Schwarz = Nachthimmel.",
-                 "The colour the game clears the picture with - hard-coded olive 0x3A4D3A (0x4D6BE0). Visible with the sky off. Fog colour = seamless wall of fog, black = night sky."));
-        static const char* const kShadowDe[] = {"wie im Spiel", "aus", "nur Bodenfleck"};
-        static const char* const kShadowEn[] = {"as in the game", "off", "ground splat only"};
-        m.List(L("Schatten", "Shadows"), world::vis.shadows, de ? kShadowDe : kShadowEn, 3);
-        static const char* const kSunDe[] = {"wie im Spiel", "an", "aus"};
-        static const char* const kSunEn[] = {"as in the game", "on", "off"};
-        m.List(L("Sonne am Himmel", "Sun in the sky"), world::vis.sunSprite, de ? kSunDe : kSunEn, 3,
-               L("Der LOD-Schalter sun.doRender - das Spiel zeichnet die Sonne nur auf der höchsten Grafikstufe.", "The LOD switch sun.doRender - the game only draws the sun at the highest graphics level."));
-        if (hooks & 128) {
-            uintptr_t sun = 0;
-            bool has = world::SunInfo(&sun);
-            m.Toggle(L("Sonnen-Glow wecken (Versuch)", "Wake the sun glow (experiment)"), world::vis.sunGlow,
-                     has ? L("Toter Code: Das Spiel lädt eine Sonne ([SunGlow] in lighting.ini, sun.fsh) und hat eine echte Zeichenfunktion dafür (SunGlow::Draw 0x437010) - aufgerufen wird sie nie, der Weg endet in einem leeren Rücksprung. Das Menü ruft sie nach dem Streckendurchgang selbst auf. Ob und wo etwas erscheint, ist offen - Rückmeldung bitte mit Screenshot.",
-                           "Dead code: the game loads a sun ([SunGlow] in lighting.ini, sun.fsh) and has a real draw routine for it (SunGlow::Draw 0x437010) - it is never called, the path ends in an empty return. The menu calls it itself after the track pass. Whether and where something shows up is open - feedback with a screenshot, please.")
-                         : L("Diese Strecke hat kein Sonnen-Objekt (Track+0xA4 leer).", "This track has no sun object (Track+0xA4 empty)."));
-        }
-        m.Toggle(L("Spiegelungen einfrieren", "Freeze reflections"), world::vis.freezeReflections,
-                 L("Überspringt die Aktualisierung der Umgebungs-Spiegelung (0x53E7E0, Aufruf 0x4D7985): Der Lack zeigt das letzte Bild weiter, statt die Umgebung mitzunehmen. Wirkt nur, wenn die Grafikoption dynamische Spiegelungen nutzt.",
-                   "Skips the update of the environment reflection (0x53E7E0, call 0x4D7985): the paint keeps showing the last picture instead of the passing world. Only matters when the graphics option uses dynamic reflections."));
-        if (hooks & 64) {
-            static const char* const kLodDe[] = {"wie im Spiel", "doppelte Entfernung", "vierfache Entfernung", "immer volle Details"};
-            static const char* const kLodEn[] = {"as in the game", "double distance", "four times the distance", "always full detail"};
-            uintptr_t lc = game::PlayerCar() ? WatchedCar() : 0;
-            float det = lc ? world::CarDetail(lc) : -1.0f;
-            m.List(L("Auto-Details (LOD)", "Car detail (LOD)"), world::vis.carLod, de ? kLodDe : kLodEn, 4,
-                   (std::string(L("Das Spiel vereinfacht Autos schon nach wenigen Metern: Detailstufe = 100 minus 1 pro Meter Abstand zur Kamera (0x432500). Zuerst verschwindet der Fahrer, dann kommen gröbere Karosserien, am Ende ein Klotz ohne Fenster und Räder. Hier rechnet das Spiel mit einem kürzeren Abstand, seine eigenen Modelle und Schwellen bleiben. Kostet auf heutigen PCs nichts. Dein Auto gerade: ",
-                                  "The game simplifies cars after only a few metres: detail = 100 minus 1 per metre to the camera (0x432500). First the driver disappears, then coarser bodies follow, finally a block without windows and wheels. Here the game measures a shorter distance; its own models and thresholds stay. Costs nothing on today's PCs. Your car right now: ")) +
-                    (det >= 0.0f ? F("%.0f/100", det) : std::string("-")) + ".").c_str());
-            m.Toggle(L("Zoom berücksichtigen", "Account for zoom"), world::vis.carLodZoom,
-                     L("Mit Teleobjektiv (Kino-Kamera, Freecam-Zoom) ist ein Auto groß im Bild, obwohl es weit weg ist: dann zählt die Bildgröße statt der Entfernung.",
-                       "With a long lens (cinema camera, freecam zoom) a car is big in the picture although it is far away: then the picture size counts instead of the distance."));
-        }
-
-        m.Section(L("WELT-PARTIKEL", "WORLD PARTICLES"),
-                  L("Die Effekte der Strecke: Wasserfall-Gischt, Lagerfeuer, Lava, Geysire, Laub (aus den Abschnittsarchiven). Über die LOD-Faktoren des Spiels (0x4A3920).",
-                    "The track's own effects: waterfall spray, camp fires, lava, geysers, leaves (from the section archives). Through the game's LOD factors (0x4A3920)."));
-        m.Float(L("Dichte", "Density"), world::vis.wpDensity, 0.25f, 4.0f, 0.25f, "x%.2f",
-                L("Wie oft die Effekte neue Partikel ausstoßen. Hohe Werte füllen den Partikel-Speicher des Spiels - dann bleiben einzelne Effekte leer.",
-                  "How often the effects emit new particles. High values fill the game's particle pool - some effects then stay empty."));
-        m.Float(L("Größe", "Size"), world::vis.wpSize, 0.25f, 4.0f, 0.25f, "x%.2f", L("Gilt für neue Partikel.", "Applies to new particles."));
-        m.Float(L("Lebensdauer", "Lifetime"), world::vis.wpLife, 0.25f, 4.0f, 0.25f, "x%.2f", L("Gilt für neue Partikel.", "Applies to new particles."));
-        m.Float(L("Sichtweite", "Visible range"), world::vis.wpRange, 0.5f, 4.0f, 0.25f, "x%.2f",
-                L("Ab welcher Entfernung die Effekte ein- und ausgeblendet werden (Spiel: ca. 300-325 m).", "The distance at which the effects fade in and out (game: about 300-325 m)."));
-
-        m.Section(L("VERKEHR", "TRAFFIC"));
-        {
-            int active = 0, pool = world::TrafficCount(&active);
-            static const char* const kDensDe[] = {"wie im Spiel", "wenig (alle 25 s)", "viel (alle 5 s)", "dicht (alle 2 s)", "extrem (0,7 s)"};
-            static const char* const kDensEn[] = {"as in the game", "sparse (every 25 s)", "busy (every 5 s)", "dense (every 2 s)", "extreme (0.7 s)"};
-            m.List(L("Verkehrsdichte", "Traffic density"), world::traffic.density, de ? kDensDe : kDensEn, 5,
-                   (std::string(L("Wie oft der Verkehrs-Controller des Spiels ein freies Auto einsetzt (Intervall, Spiel: 5-20 s je nach Einstellung und Teilnehmerzahl). Mehr als die Autos im Pool gibt es nicht - der Pool entsteht beim Rennstart aus der Verkehrs-Einstellung. Jetzt: ",
-                                  "How often the game's traffic controller puts a free car on the road (interval, game: 5-20 s depending on the setting and field size). There are never more cars than in the pool - it is created at race start from the traffic setting. Now: ")) +
-                    (pool >= 0 ? F(L("%d von %d unterwegs", "%d of %d on the road"), active, pool) : std::string(L("kein Verkehr", "no traffic"))) + ".").c_str());
-            static const char* const kDirDe[] = {"wie im Spiel (meist Gegenverkehr)", "alle in deine Richtung", "alle als Gegenverkehr"};
-            static const char* const kDirEn[] = {"as in the game (mostly oncoming)", "all in your direction", "all oncoming"};
-            m.List(L("Verkehrsrichtung", "Traffic direction"), world::traffic.direction, de ? kDirDe : kDirEn, 3,
-                   L("Das Spiel würfelt für jedes neue Verkehrsauto die Richtung (ca. 1/4 mit dir, 3/4 entgegen; Sprung bei 0x4CC11E). Gilt für neu eingesetzte Autos - „Verkehr neu verteilen“ wendet es sofort an.",
-                     "The game rolls the direction for every new traffic car (about 1/4 with you, 3/4 oncoming; branch at 0x4CC11E). Applies to newly placed cars - \"Redistribute traffic\" applies it right away."));
-            if (m.Action(L("Verkehr neu verteilen", "Redistribute traffic"),
-                         L("Parkt alle Verkehrsautos (sie verschwinden) - das Spiel setzt sie nach seiner Wartezeit mit den aktuellen Einstellungen neu ein.",
-                           "Parks every traffic car (they disappear) - the game puts them back after its cooldown with the current settings.")))
-                world::RespawnTraffic(), m.Notify(L("Verkehr wird neu verteilt", "Redistributing traffic"));
-        }
-
-        m.Section(L("PARTIKEL-EFFEKTE", "PARTICLE EFFECTS"));
-        {
-            const char* names[world::FX_EMITTERS];
-            for (int i = 0; i < world::FX_EMITTERS; ++i) names[i] = world::EmitterName(i + 1, de);
-            int idx = world::fx.emitter - 1;
-            if (m.List(L("Effekt", "Effect"), idx, names, world::FX_EMITTERS,
-                       L("Die Partikel-Emitter des Spiels (Particle\\carfx.ini) - dieselben, die bei Kontakt, Crash und Untergrund entstehen. Ausgelöst über den spieleigenen Erzeuger 0x41C6A0.",
-                         "The game's particle emitters (Particle\\carfx.ini) - the same ones that appear on contact, crashes and surfaces. Spawned through the game's own allocator 0x41C6A0.")))
-                world::fx.emitter = idx + 1;
-            bool loaded = world::EmitterLoaded(world::fx.emitter);
-            m.Info(L("Im Rennen geladen", "Loaded in this race"), loaded ? L("ja", "yes") : L("nein", "no"),
-                   L("Nur Emitter mit geladener Grafik lassen sich auslösen. Welche geladen sind, entscheidet das Spiel beim Rennstart.",
-                     "Only emitters with loaded art can be spawned. The game decides which ones are loaded at race start."));
-            static const char* const kTgtDe[] = {"dein Auto", "alle anderen Autos", "alle Autos"};
-            static const char* const kTgtEn[] = {"your car", "all other cars", "all cars"};
-            m.List(L("An", "On"), world::fx.target, de ? kTgtDe : kTgtEn, world::FX_TARGET_COUNT);
-            static const char* const kSpotDe[] = {"Motorhaube", "Heck", "Dach", "Mitte unten"};
-            static const char* const kSpotEn[] = {"Bonnet", "Rear", "Roof", "Centre, low"};
-            m.List(L("Stelle", "Spot"), world::fx.spot, de ? kSpotDe : kSpotEn, world::FX_SPOT_COUNT);
-            m.Float(L("Größe", "Size"), world::fx.size, 0.1f, 3.0f, 0.1f, "x%.1f");
-            m.Int(L("Menge pro Auslösung", "Amount per trigger"), world::fx.burst, 1, 80, 1, "%d",
-                  L("Der Partikel-Speicher fasst 4096 Teilchen für alle Autos zusammen (im Original 450).", "The particle pool holds 4096 particles for all cars together (450 originally)."));
-            if (m.Action(L("Auslösen", "Trigger"))) {
-                if (loaded) world::FxTrigger();
-                else m.Notify(L("%s ist in diesem Rennen nicht geladen", "%s is not loaded in this race"), world::EmitterName(world::fx.emitter, de));
-            }
-            m.Toggle(L("Dauerhaft ausstoßen", "Emit continuously"), world::fx.stream,
-                     L("Z. B. Rauch an der Motorhaube = Motorschaden-Look, Feuer am Heck, Funken unter dem Auto.",
-                       "E.g. smoke at the bonnet = blown engine look, fire at the rear, sparks under the car."));
-            m.Int(L("Abstand (Ticks)", "Interval (ticks)"), world::fx.interval, 1, 30, 1, "%d");
-        }
-
-        if (hooks & 6) m.Section(L("FAHRZEUGLICHTER", "VEHICLE LIGHTS"));
-        if (hooks & 2) {
-            static const char* const kHeadDe[] = {"aus (wie im Spiel)", "dein Auto", "alle Autos"};
-            static const char* const kHeadEn[] = {"off (as in the game)", "your car", "all cars"};
-            m.List(L("Scheinwerfer", "Headlights"), world::vis.headlights, de ? kHeadDe : kHeadEn, 3,
-                   L("Die Scheinwerfer-Glows sind im PC-Spiel eingebaut, aber fest abgeschaltet: 0x42C08A übergibt immer \"aus\". Leuchtpunkte, keine Lichtkegel. Autos ohne Scheinwerfer-Punkte in ihrer vehicle.ini bleiben dunkel.",
-                     "The headlight glows are built into the PC game but hard-wired off: 0x42C08A always passes \"off\". Glowing lights, no light beams. Cars without headlight points in their vehicle.ini stay dark."));
-            m.Toggle(L("Auch weitere Modelle", "More models too"), world::vis.headlightsBones,
-                     L("10 Modelle haben Scheinwerfer-Knochen, aber nur F50 und VX220 nutzen sie. Das Menü hängt bei 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper und Z8 einen weißen Glow aus ihrem eigenen Satz an - so wie es der Lader des Spiels täte.",
-                       "10 models have headlight bones, but only the F50 and VX220 use them. The menu attaches a white glow from their own set on the 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper and Z8 - the way the game's loader would."));
-            m.Float(L("Scheinwerfer-Größe", "Headlight size"), world::vis.headSize, 0.5f, 6.0f, 0.25f, "x%.2f",
-                    L("Im Spiel sind die Scheinwerfer-Glows nur 0,2 m groß. Wirkt nur, solange das Menü sie einschaltet.",
-                      "In the game the headlight glows are only 0.2 m. Only applies while the menu switches them on."));
-            m.Toggle(L("Volle Leuchtkraft", "Full brightness"), world::vis.headFull, L("Deckkraft 255 statt 128.", "Opacity 255 instead of 128."));
-            m.Toggle(L("Lichthupe mit der Hupe", "Flash with the horn"), world::vis.hornFlash,
-                     L("Wie auf der PS2: Hupen lässt deine Scheinwerfer aufblitzen. Sind sie schon an, wird beim Hupen Fernlicht daraus. Die Hupe ist Bit 0x200 im Fahrbefehl.",
-                       "Like on the PS2: honking flashes your headlights. If they are already on, honking turns them into high beams. The horn is bit 0x200 of the drive command."));
-        }
-        if (hooks & 4) {
-            static const char* const kCopDe[] = {"wie im Spiel (mit Sirene)", "alle Cop-Autos", "dein Auto"};
-            static const char* const kCopEn[] = {"as in the game (with siren)", "all cop cars", "your car"};
-            m.List(L("Blaulicht ohne Sirene", "Police lights without siren"), world::vis.coplights, de ? kCopDe : kCopEn, 3,
-                   L("Lässt den Lichtbalken blinken, ohne die Sirene anzuschalten. Nur bei Autos mit Blaulicht-Daten (Cop-Wagen, auch deine Cop-Version). Bei angehaltener Simulation steht das Blinken.",
-                     "Flashes the light bar without switching the siren on. Only for cars with police light data (cop cars, also your cop version). The flashing stops while the simulation is paused."));
-        }
     }
-    m.Section(L("SCHWERKRAFT", "GRAVITY"));
-    m.Float(L("Schwerkraft", "Gravity"), g_gravityMul, 0.1f, 3.0f, 0.05f, "x%.2f",
-            L("Faktor auf die Erdbeschleunigung der Fahrphysik (0x694C1C, 9.81). Weniger = länger fliegen, aber auch weniger Grip.",
-              "Multiplier on the physics gravity (0x694C1C, 9.81). Less = longer flights, but also less grip."));
-    if (m.Action(L("Mond-Schwerkraft", "Moon gravity"), L("1.62 m/s² - ein Sechstel der Erde.", "1.62 m/s² - one sixth of Earth."))) g_gravityMul = 0.165f;
-    if (m.Action(L("Normale Schwerkraft", "Normal gravity"))) g_gravityMul = 1.0f, g_tilt = 0;
-    if (g_tiltHooked) {
-        static const char* const kTiltDe[] = {"normal (nach unten)", "nach rechts", "nach links", "nach vorn", "nach hinten", "nach oben", "schwerelos", "schräg rechts"};
-        static const char* const kTiltEn[] = {"normal (down)", "to the right", "to the left", "forward", "backward", "upwards", "weightless", "slanted right"};
-        m.List(L("Schwerkraft-Richtung", "Gravity direction"), g_tilt, de ? kTiltDe : kTiltEn, 8,
-               L("Die Physik des Spiels kennt nur „nach unten“ (0x694C1C). Das Menü gibt den gewählten Autos nach jedem Physikschritt des Spiels (0x444930) die Differenz zur gewünschten Richtung dazu - rechts, links, vorn und hinten gelten von deinem Auto aus. Räder und Federung rechnen weiter mit „unten“: Die Autos rutschen, kippen und fliegen. Gleiche Stärke wie die Schwerkraft oben.",
-                 "The game's physics only knows \"down\" (0x694C1C). After each physics step of the game (0x444930) the menu gives the chosen cars the difference to the wanted direction - right, left, forward and backward as seen from your car. Wheels and suspension still think \"down\": the cars slide, tip over and fly. Same strength as the gravity above."));
-        if (g_tilt) {
-            static const char* const kWhoDe[] = {"alle Autos", "nur du", "alle außer dir"};
-            static const char* const kWhoEn[] = {"all cars", "only you", "everyone but you"};
-            m.List(L("  gilt für", "  applies to"), g_tiltWho, de ? kWhoDe : kWhoEn, 3);
+    if (m.Action(L("Blitz jetzt", "Lightning now"), L("Ein einzelner Blitz, auch ohne Gewitter - gut für Trailer-Bilder.", "A single strike, also without a storm - nice for trailer shots.")))
+        world::Lightning();
+
+    if (hooks & 1) {
+        m.Section(L("NEBEL", "FOG"));
+        if (m.Toggle(L("Nebel anpassen", "Custom fog"), world::fog.on,
+                     L("Überschreibt den Nebel der Strecke direkt bevor das Spiel ihn an die Grafik gibt. Startet mit den Werten der Strecke. Wirkt auch bei niedriger Grafikqualität, wo das Spiel den Nebel sonst abschaltet.",
+                       "Overrides the track's fog right before the game hands it to the renderer. Starts from the track's values. Also works at low graphics quality, where the game otherwise switches fog off.")) &&
+            world::fog.on)
+            world::SeedFog();
+        if (world::fog.on) {
+            m.Toggle(L("Nebel an", "Fog on"), world::fog.enabled);
+            m.Float(L("Dichte", "Density"), world::fog.density, 0.0f, 4.0f, 0.02f, "%.2f",
+                    L("Wie dicht der Nebel ist. Die Strecken nutzen 0.08 bis 1.0. Ab etwa 1.5 wird es Nebelsuppe.",
+                      "How thick the fog is. The tracks use 0.08 to 1.0. From about 1.5 on it gets really thick."));
+            m.Float(L("Himmel-Nebel", "Sky fog"), world::fog.sky, 0.0f, 0.5f, 0.005f, "%.3f",
+                    L("Wie stark der Himmel im Nebel verschwindet (Faktor auf die Dichte). Die Strecken nutzen 0 bis 0.03 - höher färbt den Himmel in die Nebelfarbe.",
+                      "How much the sky disappears in the fog (factor on the density). The tracks use 0 to 0.03 - higher paints the sky in the fog colour."));
+            m.Int(L("Rot", "Red"), world::fog.r, 0, 255, 5, "%d");
+            m.Int(L("Grün", "Green"), world::fog.g, 0, 255, 5, "%d");
+            m.Int(L("Blau", "Blue"), world::fog.b, 0, 255, 5, "%d");
         }
+        int rgb[3];
+        float d, sk;
+        bool q;
+        if (world::TrackFog(rgb, d, sk, q))
+            m.Info(L("Nebel der Strecke", "Track fog"), F(L("RGB %d/%d/%d · Dichte %.2f · Himmel %.3f%s", "RGB %d/%d/%d · density %.2f · sky %.3f%s"),
+                                                        rgb[0], rgb[1], rgb[2], d, sk, q ? "" : L(" · aus (Grafikqualität)", " · off (graphics quality)")).c_str(),
+                   L("Kommt aus drvpath.ini und wechselt zwischen den Streckenabschnitten.", "Comes from drvpath.ini and changes between track sections."));
     }
-    m.Section(L("ZEIT", "TIME"));
+
+    m.Section(L("LICHT & SONNE", "LIGHT & SUN"));
+    if (m.Toggle(L("Licht anpassen", "Custom light"), world::light.on,
+                 L("Umgebungslicht, Sonnenfarbe und Sonnenrichtung des Levels (WorldLightManager). Wirkt auf Autos und ihre Schatten - die Strecke selbst hat ihr Licht in den Texturen.",
+                   "The level's ambient light, sun colour and sun direction (WorldLightManager). Affects cars and their shadows - the track has its lighting baked into its textures.")) &&
+        world::light.on)
+        world::SeedLight();
+    if (world::light.on) {
+        const char* tints[world::TINT_COUNT];
+        for (int i = 0; i < world::TINT_COUNT; ++i) tints[i] = world::TintName(i, de);
+        m.Float(L("Umgebungslicht", "Ambient light"), world::light.ambient, 0.0f, 2.0f, 0.05f, "x%.2f");
+        m.List(L("Farbe Umgebung", "Ambient colour"), world::light.ambientTint, tints, world::TINT_COUNT);
+        m.Float(L("Sonnenlicht", "Sunlight"), world::light.sun, 0.0f, 2.0f, 0.05f, "x%.2f");
+        m.List(L("Farbe Sonne", "Sun colour"), world::light.sunTint, tints, world::TINT_COUNT);
+        m.Float(L("Sonne Richtung", "Sun direction"), world::light.azimuth, 0.0f, 355.0f, 5.0f, "%.0f°",
+                L("Himmelsrichtung der Sonne. Die Schatten der Autos drehen mit.", "Compass direction of the sun. The cars' shadows turn with it."));
+        m.Float(L("Sonne Höhe", "Sun height"), world::light.elevation, 2.0f, 89.0f, 1.0f, "%.0f°",
+                L("Tief stehende Sonne = lange Schatten.", "Low sun = long shadows."));
+    }
+}
+
+void GraphicsPage(Menu& m) {
+    const bool de = S.lang == 1;
+    m.Title(L("GRAFIK & EFFEKTE", "GRAPHICS & EFFECTS"));
+    unsigned hooks = world::Installed();
+    if (!game::Ok()) return;
+    m.Section(L("AUTOS", "CARS"));
+    if (hooks & 64) {
+        static const char* const kLodDe[] = {"wie im Spiel", "doppelte Entfernung", "vierfache Entfernung", "immer volle Details"};
+        static const char* const kLodEn[] = {"as in the game", "double distance", "four times the distance", "always full detail"};
+        uintptr_t lc = game::PlayerCar() ? WatchedCar() : 0;
+        float det = lc ? world::CarDetail(lc) : -1.0f;
+        m.List(L("Auto-Details (LOD)", "Car detail (LOD)"), world::vis.carLod, de ? kLodDe : kLodEn, 4,
+               (std::string(L("Das Spiel vereinfacht Autos schon nach wenigen Metern: Detailstufe = 100 minus 1 pro Meter Abstand zur Kamera. Zuerst verschwindet der Fahrer, dann kommen gröbere Karosserien, am Ende ein Klotz ohne Fenster und Räder. Hier rechnet das Spiel mit einem kürzeren Abstand, seine eigenen Modelle und Schwellen bleiben. Kostet auf heutigen PCs nichts. Dein Auto gerade: ",
+                              "The game simplifies cars after only a few metres: detail = 100 minus 1 per metre to the camera. First the driver disappears, then coarser bodies follow, finally a block without windows and wheels. Here the game measures a shorter distance; its own models and thresholds stay. Costs nothing on today's PCs. Your car right now: ")) +
+                (det >= 0.0f ? F("%.0f/100", det) : std::string("-")) + ".").c_str());
+        m.Toggle(L("Zoom berücksichtigen", "Account for zoom"), world::vis.carLodZoom,
+                 L("Mit Teleobjektiv (Kino-Kamera, Freecam-Zoom) ist ein Auto groß im Bild, obwohl es weit weg ist: dann zählt die Bildgröße statt der Entfernung.",
+                   "With a long lens (cinema camera, freecam zoom) a car is big in the picture although it is far away: then the picture size counts instead of the distance."));
+    }
+
+    if (hooks & 8) {
+        m.Toggle(L("Dein Auto unsichtbar", "Your car invisible"), world::vis.hidePlayer,
+                 L("Das Spiel überspringt Modell, Schatten und Lichter deines Autos. Physik und Kollision bleiben - gut für Aufnahmen mit Autopilot und Freecam. Qualm und Bremsspuren entstehen weiter.",
+                   "The game skips your car's model, shadow and lights. Physics and collision stay - good for shots with autopilot and freecam. Smoke and skid marks still appear."));
+        m.Toggle(L("Andere Autos unsichtbar", "Other cars invisible"), world::vis.hideOthers,
+                 L("Blendet alle anderen Autos aus. Sie fahren und kollidieren weiter.", "Hides all other cars. They keep driving and colliding."));
+    }
+    static const char* const kShadowDe[] = {"wie im Spiel", "aus", "nur Bodenfleck"};
+    static const char* const kShadowEn[] = {"as in the game", "off", "ground splat only"};
+    m.List(L("Schatten", "Shadows"), world::vis.shadows, de ? kShadowDe : kShadowEn, 3);
+    if (m.Float(L("Schattenlänge begrenzen", "Limit shadow length"), world::shadowMinSun, 1.0f, 60.0f, 1.0f, "%.0f°",
+                L("Bei tief stehender Sonne werden die Auto-Schatten endlos lang und laufen über die ganze Karte. Für die Schatten steht die Sonne deshalb nie tiefer als dieser Wert, das Licht auf den Autos bleibt gleich. 15° = lang, aber heil.",
+                 "With a low sun the car shadows grow endlessly long and run across the whole map. So for the shadows the sun never stands lower than this value, the light on the cars stays the same. 15° = long but intact.")))
+        SaveSettings();
+
+    m.Toggle(L("Spiegelungen einfrieren", "Freeze reflections"), world::vis.freezeReflections,
+             L("Überspringt die Aktualisierung der Umgebungs-Spiegelung: Der Lack zeigt das letzte Bild weiter, statt die Umgebung mitzunehmen. Wirkt nur, wenn die Grafikoption dynamische Spiegelungen nutzt.",
+               "Skips the update of the environment reflection: the paint keeps showing the last picture instead of the passing world. Only matters when the graphics option uses dynamic reflections."));
+    m.Section(L("HIMMEL & STRECKE", "SKY & TRACK"));
+    m.Toggle(L("Himmel", "Sky"), world::vis.sky,
+             L("Aus = das Spiel zeichnet die Himmelskuppel nicht. Dahinter liegt die Hintergrundfarbe (siehe unten).",
+               "Off = the game skips the sky dome. Behind it is the background colour (see below)."));
+    static const char* const kBgDe[] = {"wie im Spiel (Oliv)", "Nebelfarbe", "Schwarz"};
+    static const char* const kBgEn[] = {"as in the game (olive)", "fog colour", "black"};
+    m.List(L("Hintergrundfarbe", "Background colour"), world::vis.background, de ? kBgDe : kBgEn, 3,
+           L("Die Farbe, mit der das Spiel das Bild löscht - fest im Code als Oliv. Sichtbar bei „Himmel aus“. Nebelfarbe = nahtlose Nebelwand, Schwarz = Nachthimmel.",
+             "The colour the game clears the picture with - hard-coded olive. Visible with the sky off. Fog colour = seamless wall of fog, black = night sky."));
+    static const char* const kSunDe[] = {"wie im Spiel", "an", "aus"};
+    static const char* const kSunEn[] = {"as in the game", "on", "off"};
+    m.List(L("Sonne am Himmel", "Sun in the sky"), world::vis.sunSprite, de ? kSunDe : kSunEn, 3,
+           L("Der LOD-Schalter sun.doRender - das Spiel zeichnet die Sonne nur auf der höchsten Grafikstufe.", "The LOD switch sun.doRender - the game only draws the sun at the highest graphics level."));
+    if (hooks & 128) {
+        uintptr_t sun = 0;
+        bool has = world::SunInfo(&sun);
+        m.Toggle(L("Sonnen-Glow wecken (Versuch)", "Wake the sun glow (experiment)"), world::vis.sunGlow,
+                 has ? L("Toter Code: Das Spiel lädt eine Sonne ([SunGlow] in lighting.ini, sun.fsh) und hat eine echte Zeichenfunktion dafür - aufgerufen wird sie nie, der Weg endet in einem leeren Rücksprung. Das Menü ruft sie nach dem Streckendurchgang selbst auf. Ob und wo etwas erscheint, ist offen - Rückmeldung bitte mit Screenshot.",
+                       "Dead code: the game loads a sun ([SunGlow] in lighting.ini, sun.fsh) and has a real draw routine for it - it is never called, the path ends in an empty return. The menu calls it itself after the track pass. Whether and where something shows up is open - feedback with a screenshot, please.")
+                     : L("Diese Strecke hat kein Sonnen-Objekt.", "This track has no sun object."));
+    }
+    if (hooks & 32)
+        m.Toggle(L("Streckenlichter", "Track lights"), world::vis.trackGlows,
+                 L("Die Leucht-Punkte der Strecke (Laternen, Lampen aus lightglow.dat). Nicht jede Strecke hat welche - z. B. Alpine Abschnitt 2, Mediterranean 5/11, Parkland 6/15/20.",
+                   "The track's light glows (street lamps, lamps from lightglow.dat). Not every track has them - e.g. Alpine section 2, Mediterranean 5/11, Parkland 6/15/20."));
+    m.Float(L("Größe Streckenlichter", "Track light size"), world::vis.glowSize, 0.25f, 6.0f, 0.25f, "x%.2f",
+            L("Macht die Laternen größer, z. B. für die Stimmung „Nacht“. Das Spiel rechnet Größe = Abstand / GlowScale + GlowDistScale - beide Werte werden skaliert.",
+              "Makes the street lamps bigger, e.g. for the night mood. The game computes size = distance / GlowScale + GlowDistScale - both are scaled."));
+    {
+        float gf = world::GameFar();
+        m.Float(L("Sichtweite", "View distance"), world::vis.viewDist, 0.5f, 4.0f, 0.25f, "x%.2f",
+                (std::string(L("Hintere Clip-Ebene aller Kameras. Weiter sieht man nur, was geladen ist: das Spiel hält drei Streckenabschnitte und zeichnet Autos bis ca. 300 m. Wirkt vor allem auf langen Geraden und mit der Freecam. Wert des Spiels: ",
+                               "Far clipping plane of every camera. You only see further what is loaded: the game keeps three track sections and draws cars up to about 300 m. Mostly visible on long straights and with the freecam. The game's value: ")) +
+                 (gf > 0.0f ? F("%.0f m", gf) : std::string("-")) + ".").c_str());
+    }
+    m.Section(L("BREMSSPUREN", "SKID MARKS"));
+    m.Toggle(L("Neue Bremsspuren", "New skid marks"), world::vis.skidGenerate);
+    m.Toggle(L("Bremsspuren anzeigen", "Show skid marks"), world::vis.skidDraw,
+             L("Blendet alle Bremsspuren aus, ohne sie zu löschen - wieder an, und sie sind zurück.", "Hides all skid marks without deleting them - switch back on and they return."));
+    if (m.Action(L("Bremsspuren löschen", "Delete skid marks"),
+                 L("Entfernt alle Bremsspuren der Strecke mit der Löschfunktion des Spiels - für saubere Aufnahmen. Lässt sich nicht rückgängig machen.",
+                   "Removes every skid mark on the track with the game's own delete function - for clean shots. Cannot be undone.")))
+        world::ClearSkids(), m.Notify(L("Bremsspuren gelöscht", "Skid marks deleted"));
+    m.Section(L("PARTIKEL", "PARTICLES"), L("Qualm, Funken und Staub der Autos und die Effekte der Strecke: Wasserfälle, Lagerfeuer, Lava, Geysire, Laub.",
+                                             "The cars' smoke, sparks and dust and the track's own effects: waterfalls, camp fires, lava, geysers, leaves."));
+    m.Toggle(L("Auto-Partikel", "Car particles"), world::vis.carParticles,
+             L("Qualm, Funken, Staub und Gras von den Autos (LOD-Schalter des Spiels).", "Smoke, sparks, dust and grass from the cars (the game's LOD switches)."));
+    m.Toggle(L("Welt-Partikel", "World particles"), world::vis.worldParticles,
+             L("Effekte der Strecke (der Startschalter -noparticles). Vorhandene verschwinden erst nach und nach.", "Track effects (the -noparticles start switch). Existing ones fade out over time."));
+    m.Float(L("Welt: Dichte", "World: density"), world::vis.wpDensity, 0.25f, 4.0f, 0.25f, "x%.2f",
+            L("Wie oft die Effekte neue Partikel ausstoßen. Hohe Werte füllen den Partikel-Speicher des Spiels - dann bleiben einzelne Effekte leer.",
+              "How often the effects emit new particles. High values fill the game's particle pool - some effects then stay empty."));
+    m.Float(L("Welt: Größe", "World: size"), world::vis.wpSize, 0.25f, 4.0f, 0.25f, "x%.2f", L("Gilt für neue Partikel.", "Applies to new particles."));
+    m.Float(L("Welt: Lebensdauer", "World: lifetime"), world::vis.wpLife, 0.25f, 4.0f, 0.25f, "x%.2f", L("Gilt für neue Partikel.", "Applies to new particles."));
+    m.Float(L("Welt: Reichweite", "World: range"), world::vis.wpRange, 0.5f, 4.0f, 0.25f, "x%.2f",
+            L("Ab welcher Entfernung die Effekte ein- und ausgeblendet werden (Spiel: ca. 300-325 m).", "The distance at which the effects fade in and out (game: about 300-325 m)."));
+
+    m.Section(L("Effekt auslösen", "Trigger an effect"));
+    {
+        const char* names[world::FX_EMITTERS];
+        for (int i = 0; i < world::FX_EMITTERS; ++i) names[i] = world::EmitterName(i + 1, de);
+        int idx = world::fx.emitter - 1;
+        if (m.List(L("Effekt", "Effect"), idx, names, world::FX_EMITTERS,
+                   L("Die Partikel-Emitter des Spiels (Particle\\carfx.ini) - dieselben, die bei Kontakt, Crash und Untergrund entstehen.",
+                     "The game's particle emitters (Particle\\carfx.ini) - the same ones that appear on contact, crashes and surfaces.")))
+            world::fx.emitter = idx + 1;
+        bool loaded = world::EmitterLoaded(world::fx.emitter);
+        m.Info(L("Im Rennen geladen", "Loaded in this race"), loaded ? L("ja", "yes") : L("nein", "no"),
+               L("Nur Emitter mit geladener Grafik lassen sich auslösen. Welche geladen sind, entscheidet das Spiel beim Rennstart.",
+                 "Only emitters with loaded art can be spawned. The game decides which ones are loaded at race start."));
+        static const char* const kTgtDe[] = {"dein Auto", "alle anderen Autos", "alle Autos"};
+        static const char* const kTgtEn[] = {"your car", "all other cars", "all cars"};
+        m.List(L("An", "On"), world::fx.target, de ? kTgtDe : kTgtEn, world::FX_TARGET_COUNT);
+        static const char* const kSpotDe[] = {"Motorhaube", "Heck", "Dach", "Mitte unten"};
+        static const char* const kSpotEn[] = {"Bonnet", "Rear", "Roof", "Centre, low"};
+        m.List(L("Stelle", "Spot"), world::fx.spot, de ? kSpotDe : kSpotEn, world::FX_SPOT_COUNT);
+        m.Float(L("Größe", "Size"), world::fx.size, 0.1f, 3.0f, 0.1f, "x%.1f");
+        m.Int(L("Menge pro Auslösung", "Amount per trigger"), world::fx.burst, 1, 80, 1, "%d",
+              L("Der Partikel-Speicher fasst 4096 Teilchen für alle Autos zusammen (im Original 450).", "The particle pool holds 4096 particles for all cars together (450 originally)."));
+        if (m.Action(L("Auslösen", "Trigger"))) {
+            if (loaded) world::FxTrigger();
+            else m.Notify(L("%s ist in diesem Rennen nicht geladen", "%s is not loaded in this race"), world::EmitterName(world::fx.emitter, de));
+        }
+        m.Toggle(L("Dauerhaft ausstoßen", "Emit continuously"), world::fx.stream,
+                 L("Z. B. Rauch an der Motorhaube = Motorschaden-Look, Feuer am Heck, Funken unter dem Auto.",
+                   "E.g. smoke at the bonnet = blown engine look, fire at the rear, sparks under the car."));
+        m.Int(L("Abstand (Ticks)", "Interval (ticks)"), world::fx.interval, 1, 30, 1, "%d");
+    }
+
+}
+
+void TimePage(Menu& m) {
+    const bool de = S.lang == 1;
+    m.Title(L("ZEIT & SCHWERKRAFT", "TIME & GRAVITY"));
+    m.Toggle(L("Zeitlupe dauerhaft", "Permanent slow motion"), g_slowmo,
+             L("Verlangsamt die gesamte Simulation über den Zeitfaktor des Spiels.", "Slows down the whole simulation using the game's time scale."));
+    m.Float(L("Zeitfaktor", "Time scale"), g_slowmoFactor, 0.1f, 2.0f, 0.05f, "x%.2f",
+            L("1.00 = normal, 0.25 = Bullet-Time, 2.00 = doppelt so schnell.", "1.00 = normal, 0.25 = bullet time, 2.00 = double speed."));
     {
         bool ts = g_timestop;
         if (m.Toggle(L("Zeitstopp (nur du fährst)", "Time stop (only you drive)"), ts,
@@ -5520,6 +5735,7 @@ void WorldPage(Menu& m) {
     m.Toggle(L("Bullet-Time-Taste", "Bullet time key"), g_bulletTime,
              F(L("Halte %s für Zeitlupe.", "Hold %s for slow motion."), KeyName(S.slowVk).c_str()).c_str());
     m.Float(L("Bullet-Time-Faktor", "Bullet time factor"), g_bulletFactor, 0.05f, 1.0f, 0.05f, "x%.2f");
+    m.Section(L("AUTO-ZEITLUPE", "AUTO SLOW MOTION"));
     m.Toggle(L("Auto-Zeitlupe", "Auto slow motion"), g_autoSlow,
              L("Bei einem Crash oder Sprung geht die Zeit kurz in Zeitlupe und blendet dann zurück - wie ein Action-Replay, nur live.",
                "On a crash or a jump time briefly goes into slow motion and then blends back - like an action replay, but live."));
@@ -5531,10 +5747,24 @@ void WorldPage(Menu& m) {
         m.Float(L("  Zeitfaktor", "  Time scale"), g_autoSlowFactor, 0.05f, 0.9f, 0.05f, "x%.2f");
         m.Float(L("  Dauer", "  Duration"), g_autoSlowSecs, 0.5f, 5.0f, 0.25f, "%.2f s", L("Echtzeit, inklusive Rückblende.", "Real time, including the blend back."));
     }
-    m.Toggle(L("Zeitlupe dauerhaft", "Permanent slow motion"), g_slowmo,
-             L("Verlangsamt die gesamte Simulation über den Zeitfaktor des Spiels (0x7221F4).", "Slows down the whole simulation using the game's time scale (0x7221F4)."));
-    m.Float(L("Zeitfaktor", "Time scale"), g_slowmoFactor, 0.1f, 2.0f, 0.05f, "x%.2f",
-            L("1.00 = normal, 0.25 = Bullet-Time, 2.00 = doppelt so schnell.", "1.00 = normal, 0.25 = bullet time, 2.00 = double speed."));
+    m.Section(L("SCHWERKRAFT", "GRAVITY"));
+    m.Float(L("Schwerkraft", "Gravity"), g_gravityMul, 0.1f, 3.0f, 0.05f, "x%.2f",
+            L("Faktor auf die Erdbeschleunigung der Fahrphysik. Weniger = länger fliegen, aber auch weniger Grip.",
+              "Multiplier on the physics gravity. Less = longer flights, but also less grip."));
+    if (m.Action(L("Mond-Schwerkraft", "Moon gravity"), L("1.62 m/s² - ein Sechstel der Erde.", "1.62 m/s² - one sixth of Earth."))) g_gravityMul = 0.165f;
+    if (m.Action(L("Normale Schwerkraft", "Normal gravity"))) g_gravityMul = 1.0f, g_tilt = 0;
+    if (g_tiltHooked) {
+        static const char* const kTiltDe[] = {"normal (nach unten)", "nach rechts", "nach links", "nach vorn", "nach hinten", "nach oben", "schwerelos", "schräg rechts"};
+        static const char* const kTiltEn[] = {"normal (down)", "to the right", "to the left", "forward", "backward", "upwards", "weightless", "slanted right"};
+        m.List(L("Schwerkraft-Richtung", "Gravity direction"), g_tilt, de ? kTiltDe : kTiltEn, 8,
+               L("Die Physik des Spiels kennt nur „nach unten“. Das Menü gibt den gewählten Autos nach jedem Physikschritt des Spiels die Differenz zur gewünschten Richtung dazu - rechts, links, vorn und hinten gelten von deinem Auto aus. Räder und Federung rechnen weiter mit „unten“: Die Autos rutschen, kippen und fliegen. Gleiche Stärke wie die Schwerkraft oben.",
+                 "The game's physics only knows \"down\". After each physics step of the game the menu gives the chosen cars the difference to the wanted direction - right, left, forward and backward as seen from your car. Wheels and suspension still think \"down\": the cars slide, tip over and fly. Same strength as the gravity above."));
+        if (g_tilt) {
+            static const char* const kWhoDe[] = {"alle Autos", "nur du", "alle außer dir"};
+            static const char* const kWhoEn[] = {"all cars", "only you", "everyone but you"};
+            m.List(L("  gilt für", "  applies to"), g_tiltWho, de ? kWhoDe : kWhoEn, 3);
+        }
+    }
 }
 
 // All 77 command line switches of the game (flag table 0x83A5C0, values 0x83A6F4 + id*0x18), classified by who reads
@@ -5622,6 +5852,8 @@ void DevFlagsPage(Menu& m) {
 
 void DevPage(Menu& m) {
     m.Title(L("ENTWICKLER", "DEVELOPER"));
+    m.Sub(L("Linien in der 3D-Welt", "Lines in the 3D world"), Overlay3DPage,
+          L("KI-Fahrpfade, Straßenränder, Cop-Radien, Auto-Rahmen.", "AI paths, road edges, cop radii, car boxes."), overlay3d::Any() ? L("an", "on") : nullptr);
     m.Sub(L("Entwickler-Schalter", "Developer Switches"), DevFlagsPage,
           L("Die versteckten Kommandozeilen-Schalter des Spiels (-ghost, -damage, ...).", "The game's hidden command line switches (-ghost, -damage, ...)."));
     m.Sub(L("Live-Diagnose", "Live Diagnostics"), DiagPage,
@@ -5690,8 +5922,8 @@ void PadPage(Menu& m) {
            L("Es zählt der erste XInput-Controller (Xbox und alles, was sich als Xbox-Pad meldet, auch über Bluetooth). Ein später angesteckter Controller ist nach spätestens einer halben Sekunde da - in den Menüs und beim Fahren.",
              "The first XInput pad counts (Xbox pads and anything that reports as one, also over Bluetooth). A pad plugged in later is there within half a second - in the menus and while driving."));
     if (m.Toggle(L("Fahren mit dem Controller", "Drive with the pad"), pad::cfg.drive,
-                 L("Moderne Belegung, direkt im Fahrbefehl des Spiels (landet so auch im Replay): RT Gas, LT Bremse/Rückwärts, linker Stick lenken, A Handbremse, B Rückblick, Y Kamera, LB/RB Gang runter/hoch (Schaltgetriebe), X halten = zurück auf die Straße, L3 Hupe (als Cop: Ziel wählen), rechter Stick links/rechts/unten = Blick, Steuerkreuz als Cop: hoch Hubschrauber, links Straßensperre, rechts Verstärkung. Start = Pause. Die Tastatur geht weiter parallel.",
-                   "Modern layout, fed straight into the game's driving command (so replays have it too): RT gas, LT brake/reverse, left stick steer, A handbrake, B look back, Y camera, LB/RB gear down/up (manual), hold X = back onto the road, L3 horn (as a cop: pick the target), right stick left/right/down = look, D-pad as a cop: up helicopter, left roadblock, right backup. Start = pause. The keyboard keeps working alongside.")))
+                 L("RT Gas, LT Bremse, linker Stick lenken, A Handbremse, B Rückblick, Y Kamera, LB/RB schalten, X halten = zurück auf die Straße, L3 Hupe, rechter Stick umsehen, Start = Pause. Als Cop am Steuerkreuz: hoch Hubschrauber, links Sperre, rechts Verstärkung. Die Tastatur geht weiter.",
+                 "RT gas, LT brake, left stick steer, A handbrake, B look back, Y camera, LB/RB shift, hold X = back onto the road, L3 horn, right stick look, Start = pause. As a cop on the D-pad: up helicopter, left roadblock, right backup. The keyboard keeps working.")))
         SaveSettings();
     if (pad::cfg.drive) {
         if (m.Float(L("Lenk-Totzone", "Steering dead zone"), pad::cfg.deadzone, 0.0f, 0.4f, 0.01f, "%.2f",
@@ -5722,6 +5954,11 @@ void SettingsPage(Menu& m) {
     m.Title(L("EINSTELLUNGEN", "SETTINGS"));
     const char* langs[] = {"English", "Deutsch"};
     m.List(L("Sprache", "Language"), S.lang, langs, 2);
+    m.Sub(L("Controller", "Controller"), PadPage, L("Fahren mit Xbox-Belegung, Controller in den Spielmenüs, Lenkkurve", "Driving with an Xbox layout, pad in the game's menus, steering curve"));
+    int unit = S.kmh ? 0 : 1;
+    const char* units[] = {"km/h", "mph"};
+    if (m.List(L("Einheit", "Unit"), unit, units, 2)) S.kmh = unit == 0;
+    m.Section(L("Aussehen des Menüs", "Look of the menu"));
     const char* themesDe[] = {"Polizei-Blau", "Sirenen-Rot", "Hot-Pursuit-Orange", "Gift-Grün", "Neon-Lila", "Weiß"};
     const char* themesEn[] = {"Police Blue", "Siren Red", "Hot Pursuit Orange", "Toxic Green", "Neon Purple", "White"};
     m.List(L("Farbschema", "Colour theme"), S.theme, S.lang == 1 ? themesDe : themesEn, kThemeCount < 6 ? kThemeCount : 6);
@@ -5732,29 +5969,27 @@ void SettingsPage(Menu& m) {
     m.Toggle(L("Abschnitte als Untermenüs", "Sections as submenus"), S.foldSections,
              L("Wie bei Menyoo: Jede Kategorie zeigt ihre Abschnitte (z. B. Garage → Dein Auto, Cut-Content, Andere) als eigene Einträge, die man aufklappt. Aus = alles auf einer langen Seite mit Überschriften.",
                "Like Menyoo: every category lists its sections (e.g. Garage → Your Car, Cut Content, Others) as entries you open. Off = everything on one long page with headers."));
+    m.Section(L("Anzeigen im Rennen", "Panels in the race"));
+    m.Toggle(L("Info-Overlay", "Info overlay"), S.overlay, L("Zeigt Verfolgungs-Countdown und aktive Funktionen am Bildschirmrand.", "Shows the pursuit countdown and active features at the screen edge."));
+    m.Toggle(L("Tacho im Overlay", "Speedometer in overlay"), S.overlaySpeed);
+    m.Toggle(L("Telemetrie-Panel", "Telemetry panel"), S.telemetry,
+             L("Panel unten links wie in BeamNG: Auto von oben mit Schaden pro Zone und platten Reifen, Tempo, Gang, Drehzahl, Masse, Schräglaufwinkel und G-Kräfte.",
+               "Panel at the bottom left like in BeamNG: top view of the car with damage per zone and flat tyres, speed, gear, rpm, mass, slip angle and g-forces."));
+    m.Section(L("VERHALTEN", "BEHAVIOUR"));
+    m.Toggle(L("Spiel pausieren im Menü", "Pause game in menu"), S.pauseInMenu, L("Hält die Simulation an, solange das Menü offen ist (nur im Rennen).", "Pauses the simulation while the menu is open (races only)."));
+    m.Toggle(L("Spieleingaben blockieren", "Block game input"), S.blockInput, L("Pfeiltasten und Controller steuern nur das Menü, nicht das Auto.", "Arrow keys and pad only control the menu, not the car."));
     m.Toggle(L("Kein Intro im Hauptmenü", "No intro in the main menu"), S.skipIdleIntro,
              L("Steht man eine Weile im Hauptmenü (auch wenn man nur dieses Menü bedient), spielt das Spiel sein Intro ab. An = das Hauptmenü kommt sofort wieder, ohne Film.",
                "After a while in the main menu (even while you only use this menu) the game plays its intro. On = the main menu comes straight back without the movie."));
     m.Toggle(L("Kein Controller-Hinweis beim Start", "No controller warning at start"), S.skipPadWarning,
              L("Kennt das Spiel den Namen deines Controllers nicht (z. B. Xbox-Pad über Bluetooth), zeigt es beim Start „wurde nicht richtig erkannt“ und lädt dann sein Standard-Pad-Profil. An = nur die Meldung fällt weg, das Profil wird weiter geladen. Wirkt ab dem nächsten Spielstart.",
                "If the game does not know your controller's name (e.g. an Xbox pad over Bluetooth) it shows \"was not recognized properly\" at start and then loads its default pad profile. On = only the message goes away, the profile is still loaded. Takes effect from the next game start."));
-    m.Sub(L("Controller", "Controller"), PadPage, L("Fahren mit Xbox-Belegung, Controller in den Spielmenüs, Lenkkurve", "Driving with an Xbox layout, pad in the game's menus, steering curve"));
-    m.Toggle(L("Spiel pausieren im Menü", "Pause game in menu"), S.pauseInMenu, L("Hält die Simulation an, solange das Menü offen ist (nur im Rennen).", "Pauses the simulation while the menu is open (races only)."));
-    m.Toggle(L("Spieleingaben blockieren", "Block game input"), S.blockInput, L("Pfeiltasten und Controller steuern nur das Menü, nicht das Auto.", "Arrow keys and pad only control the menu, not the car."));
-    m.Toggle(L("Info-Overlay", "Info overlay"), S.overlay, L("Zeigt Verfolgungs-Countdown und aktive Funktionen am Bildschirmrand.", "Shows the pursuit countdown and active features at the screen edge."));
-    m.Toggle(L("Tacho im Overlay", "Speedometer in overlay"), S.overlaySpeed);
-    m.Toggle(L("Telemetrie-Panel", "Telemetry panel"), S.telemetry,
-             L("Panel unten links wie in BeamNG: Auto von oben mit Schaden pro Zone und platten Reifen, Tempo, Gang, Drehzahl, Masse, Schräglaufwinkel und G-Kräfte.",
-               "Panel at the bottom left like in BeamNG: top view of the car with damage per zone and flat tyres, speed, gear, rpm, mass, slip angle and g-forces."));
-    int unit = S.kmh ? 0 : 1;
-    const char* units[] = {"km/h", "mph"};
-    if (m.List(L("Einheit", "Unit"), unit, units, 2)) S.kmh = unit == 0;
     m.Section(L("TASTEN", "KEYS"), L("Die Tastenbelegung. Ändern in scripts\\HP2Menu.ini.", "The key bindings. Change them in scripts\\HP2Menu.ini."));
     m.Info(L("Menü", "Menu"), (KeyName(S.toggleVk) + L("  /  Pad: RB + links", "  /  pad: RB + left")).c_str());
     m.Info("Boost", KeyName(S.boostVk).c_str());
     m.Info("Bullet-Time", KeyName(S.slowVk).c_str());
     m.Info(L("Sprung", "Jump"), KeyName(S.jumpVk).c_str());
-    m.Info("Freecam", (KeyName(S.freecamVk) + L("  /  Pad: RB + rechts", "  /  pad: RB + right")).c_str());
+    m.Info(g_f7Mode ? "Freecam" : L("Fotomodus", "Photo mode"), (KeyName(S.freecamVk) + L("  /  Pad: RB + rechts", "  /  pad: RB + right")).c_str());
     m.Info("Screenshot", (KeyName(S.shotVk) + L("  /  Pad: RB + runter", "  /  pad: RB + down")).c_str());
     m.Info("Autopilot", (KeyName(S.apVk) + L("  /  Pad: RB + hoch", "  /  pad: RB + up")).c_str());
     m.EndSection();
@@ -5957,7 +6192,7 @@ void DrawOverlay(Renderer& r, bool bullet) {
                            : g_ccCar ? F(L("AUTO-KAMERA: %s", "CAR CAMERA: %s"), CcName(g_ccMode))
                                      : F(L("FREECAM  ·  %.0f m/s", "FREECAM  ·  %.0f m/s"), g_fcSpeed);
         lines.push_back({F("%s  ·  FOV %.0f°%s%s", what.c_str(), g_fcFov, g_path.keys.empty() || g_pathPlay ? "" : F(L("  ·  %d Keyframes", "  ·  %d keyframes"), (int)g_path.keys.size()).c_str(),
-                           g_fcFreeze ? L("  ·  ZEIT STEHT", "  ·  TIME FROZEN") : ""), RGBA(255, 160, 255)});
+                           TimeFrozen() ? L("  ·  ZEIT STEHT", "  ·  TIME FROZEN") : ""), RGBA(255, 160, 255)});
     }
     if (ap::cfg.on) {
         ap::Status st = ap::GetStatus();
@@ -6162,7 +6397,11 @@ void OnFrame(IDirect3DDevice8* dev) {
         }
     }
     bool open = g_menu.IsOpen();
-    if (g_in.freecamPressed && game::Ok()) ToggleFreecam(g_menu);
+    if (g_in.freecamPressed && game::Ok()) {
+        if (g_photo || (!g_freecam && g_f7Mode == 0)) TogglePhoto(g_menu);
+        else ToggleFreecam(g_menu);
+        open = g_menu.IsOpen();
+    }
     if (g_in.screenshotPressed) shot::Request(S.shotMenu);
     if (g_in.autopilotPressed && game::Ok()) {
         ap::cfg.on = !ap::cfg.on;
@@ -6349,6 +6588,8 @@ void RaceFlowFrame() {
     }
     game::SetPatch(game::PATCH_NOLAPS, g_freeRoam);
     game::SetPatch(game::PATCH_NOBUST, g_noBust);
+    game::SetBustLimit(g_freeRoam && st.ok);
+    game::SetCopsEverywhere(S.copsMode);
 }
 
 void OnRaceInit() {

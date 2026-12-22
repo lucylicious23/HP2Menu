@@ -2,8 +2,20 @@
 
 Version 0.34.1 is the first public release. The versions before it were development builds.
 
-## Unreleased
+## 0.35
 
+New:
+
+- Photo mode on F7: free camera, HUD off, cinema bars and stopped time with one key; leaving it restores everything. The free camera from the menu is now only the camera.
+- Snow: falling flakes, a snow cover on the track's own textures, slippery roads from the game's snow surface, snow spray behind the wheels and a blizzard together with the thunderstorm. Also a new chaos effect.
+- Police in Free Run and in single races without police, from the next race start.
+- The helicopter can be called without a pursuit and without police in the race, and sent away again.
+
+Changed:
+
+- The menu is sorted anew. Features sit where you would look for them: *Camera & Photo*, *Weather & Time of Day*, *Time & Gravity* and *Graphics & Effects* are pages of their own, and tuning is under *Vehicle*.
+- Long texts no longer run out of the menu or into each other.
+- The menu writes only changed settings to `HP2Menu.ini` instead of the whole file with every step of a slider.
 - Corrected the description of the replay page and the docs: the PC version does have replays, in the end-of-race menu. Only the pause menu button was hidden.
 
 ## 0.34.1 (first public release)

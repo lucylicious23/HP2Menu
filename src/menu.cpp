@@ -2,6 +2,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdarg>
+#include <algorithm>
+
+static const float kWidth = 460.0f, kPad = 16.0f;  // 1080p units
+static const float kMinTextSize = 0.84f;           // below this a row is cut instead of shrunk further
 
 const Theme kThemes[] = {
     {RGBA(30, 110, 235), RGBA(8, 28, 80), "Polizei-Blau"},
@@ -63,6 +67,16 @@ static std::string PrettySection(const std::string& s) {
         i = j;
     }
     return out;
+}
+
+// the other way round for titles: "Freecam anpassen" -> "FREECAM ANPASSEN"
+static std::string UpperCase(std::string s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') s[i] = (char)(c - 32);
+        else if (i > 0 && (unsigned char)s[i - 1] == 0xC3 && c >= 0xA0 && c <= 0xBE && c != 0xB7) s[i] = (char)(c - 32);  // UTF-8 ä ö ü é ...
+    }
+    return s;
 }
 
 bool Menu::Hidden(const char* label) {
@@ -169,7 +183,7 @@ void Menu::Info(const char* label, const char* value, const char* desc) {
 void Menu::Section(const char* label, const char* desc) {
     std::string l = label ? label : "";
     if (!foldSections) {
-        Add(K_SECTION, label, nullptr);
+        Add(K_SECTION, UpperCase(l).c_str(), nullptr);
         return;
     }
     int occ = 0;  // the same header twice on one page stays two sections
@@ -249,6 +263,7 @@ void Menu::Frame(Renderer& r, const MenuInput& in, double now, float dt) {
     Level& lv = stack_.back();
     items_.clear();
     title_.clear();
+    parentTitle_.clear();
     pendingPush_ = nullptr;
     bool inSection = foldSections && !lv.sec.empty();
     secEntry_ = -1, secHide_ = inSection, secFound_ = false, pendingSecSet_ = false;
@@ -263,7 +278,8 @@ void Menu::Frame(Renderer& r, const MenuInput& in, double now, float dt) {
             hlY_ = -1.0f;
             return;
         }
-        title_ = lv.sec;
+        parentTitle_ = title_;
+        title_ = UpperCase(lv.sec);
     }
 
     int n = (int)items_.size();
@@ -299,11 +315,75 @@ void Menu::Frame(Renderer& r, const MenuInput& in, double now, float dt) {
 // ------------------------------------------------------------------------------------------
 // drawing
 // ------------------------------------------------------------------------------------------
+// one character back from position n without splitting a UTF-8 sequence
+static size_t Utf8Back(const std::string& t, size_t n) {
+    if (n == 0) return 0;
+    --n;
+    while (n > 0 && ((unsigned char)t[n] & 0xC0) == 0x80) --n;
+    return n;
+}
+
+static std::string CutTo(Renderer& r, FontId f, const std::string& t, float width, float size) {
+    if (r.TextWidth(f, t.c_str(), size) <= width) return t;
+    size_t n = t.size();
+    while (n > 0 && r.TextWidth(f, (t.substr(0, n) + "...").c_str(), size) > width) n = Utf8Back(t, n);
+    while (n > 0 && t[n - 1] == ' ') --n;
+    return t.substr(0, n) + "...";
+}
+
+float Menu::RowSideWidth(const Item& it, bool sel, float s) const {
+    switch (it.kind) {
+    case K_TOGGLE: return 18.0f * s;
+    case K_SUB: return 8.0f * s + (it.value.empty() ? 0.0f : 10.0f * s);
+    case K_VALUE: return sel ? 26.0f * s : 0.0f;  // < and > with their spacing
+    default: return 0.0f;
+    }
+}
+
+Menu::RowText Menu::FitRow(Renderer& r, const Item& it, bool sel) const {
+    const float s = r.Scale(), avail = kWidth * s - 2 * kPad * s - RowSideWidth(it, sel, s);
+    const float gap = it.value.empty() && it.kind != K_TOGGLE && it.kind != K_SUB ? 0.0f : 14.0f * s;
+    const float lw = r.TextWidth(FONT_ITEM, it.label.c_str()), vw = r.TextWidth(FONT_ITEM, it.value.c_str());
+    RowText t = {it.label, it.value, 1.0f, false};
+    const float need = lw + vw, room = avail - gap;
+    if (need <= room) return t;
+    t.size = room / need;
+    if (t.size >= kMinTextSize) return t;
+    t.size = kMinTextSize;
+    t.cut = true;
+    // the value keeps at least 45 % of the row, the label gets what is left
+    float lwS = lw * t.size, vwS = vw * t.size;
+    float forValue = (std::min)(vwS, (std::max)(room - lwS, room * 0.45f));
+    t.value = it.value.empty() ? it.value : CutTo(r, FONT_ITEM, it.value, forValue, t.size);
+    t.label = CutTo(r, FONT_ITEM, it.label, room - r.TextWidth(FONT_ITEM, t.value.c_str(), t.size), t.size);
+    return t;
+}
+
+std::vector<std::string> Menu::Problems(Renderer& r) const {
+    std::vector<std::string> out;
+    for (const Item& it : items_) {
+        if (it.kind == K_SECTION) continue;
+        RowText t = FitRow(r, it, it.kind == K_VALUE);
+        if (t.cut) out.push_back("row cut: " + it.label + "  |  " + it.value);
+        else if (t.size < 0.92f) out.push_back(Fmt("row at %.0f %%: ", t.size * 100) + it.label + "  |  " + it.value);
+        if (it.desc.size() > 420) out.push_back(Fmt("description has %d characters: ", (int)it.desc.size()) + it.label);
+    }
+    return out;
+}
+
 std::vector<std::string> Menu::Wrap(Renderer& r, FontId f, const std::string& text, float width) {
     std::vector<std::string> lines;
     std::string line, word;
     auto flushWord = [&]() {
         if (word.empty()) return;
+        while (r.TextWidth(f, word.c_str()) > width) {  // a path or a long German compound: break inside the word
+            size_t n = word.size();
+            while (n > 1 && r.TextWidth(f, word.substr(0, n).c_str()) > width) n = Utf8Back(word, n);
+            if (n <= 1) break;
+            if (!line.empty()) lines.push_back(line), line.clear();
+            lines.push_back(word.substr(0, n));
+            word.erase(0, n);
+        }
         std::string cand = line.empty() ? word : line + " " + word;
         if (!line.empty() && r.TextWidth(f, cand.c_str()) > width) {
             lines.push_back(line);
@@ -330,10 +410,10 @@ void Menu::Draw(Renderer& r, double now, float dt) {
     const float a = alpha_;
     auto C = [a](DWORD c) { return Fade(c, ((c >> 24) / 255.0f) * a); };
 
-    const float W = 460.0f * s;
+    const float W = kWidth * s;
     const float x = rightSide ? r.Width() - posX * s - W : posX * s;
     float y = posY * s;
-    const float pad = 16.0f * s;
+    const float pad = kPad * s;
 
     // --- header banner ---
     const float headerH = 108.0f * s;
@@ -367,7 +447,6 @@ void Menu::Draw(Renderer& r, double now, float dt) {
     const float subH = 38.0f * s;
     r.Rect(x, y, W, subH, C(RGBA(0, 0, 0, 240)));
     float lh = r.LineHeight(FONT_ITEM);
-    r.Text(x + pad, y + (subH - lh) * 0.5f, FONT_ITEM, title_.c_str(), C(th.accent));
     int selNum = 0, selTotal = 0;
     for (int i = 0; i < n; ++i) {
         if (!Selectable(i)) continue;
@@ -377,15 +456,24 @@ void Menu::Draw(Renderer& r, double now, float dt) {
     std::string cnt = Fmt("%d / %d", selNum, selTotal);
     float sh = r.LineHeight(FONT_SMALL);
     r.Text(x + W - pad, y + (subH - sh) * 0.5f, FONT_SMALL, cnt.c_str(), C(RGBA(200, 200, 200)), ALIGN_RIGHT);
+    {
+        float room = W - 2 * pad - r.TextWidth(FONT_SMALL, cnt.c_str()) - 12.0f * s;
+        std::string t = !parentTitle_.empty() && r.TextWidth(FONT_ITEM, (parentTitle_ + " » " + title_).c_str()) <= room ? parentTitle_ + " » " + title_ : title_;
+        float tsz = (std::max)(kMinTextSize, (std::min)(1.0f, room / (std::max)(1.0f, r.TextWidth(FONT_ITEM, t.c_str()))));
+        r.Text(x + pad, y + (subH - r.LineHeight(FONT_ITEM, tsz)) * 0.5f, FONT_ITEM, CutTo(r, FONT_ITEM, t, room, tsz).c_str(), C(th.accent), ALIGN_LEFT, tsz);
+    }
     y += subH;
 
     // --- items ---
     const float itemH = 38.0f * s;
+    const int fits = (int)((r.Height() - y - 26.0f * s - 20.0f * s) / itemH);
+    const int rows = (std::max)(4, (std::min)(maxVisible, fits));
     if (lv.sel < lv.scroll) lv.scroll = lv.sel;
-    if (lv.sel >= lv.scroll + maxVisible) lv.scroll = lv.sel - maxVisible + 1;
-    if (lv.scroll > n - maxVisible) lv.scroll = n - maxVisible;
+    if (lv.sel >= lv.scroll + rows) lv.scroll = lv.sel - rows + 1;
+    if (lv.scroll > n - rows) lv.scroll = n - rows;
     if (lv.scroll < 0) lv.scroll = 0;
-    int visible = n - lv.scroll < maxVisible ? n - lv.scroll : maxVisible;
+    int visible = n - lv.scroll < rows ? n - lv.scroll : rows;
+    const float listTop = y;
 
     r.Rect(x, y, W, itemH * visible, C(RGBA(0, 0, 0, 175)));
     float targetY = y + (lv.sel - lv.scroll) * itemH;
@@ -400,7 +488,8 @@ void Menu::Draw(Renderer& r, double now, float dt) {
         float iy = y + v * itemH;
         bool sel = (i == lv.sel);
         DWORD fg = sel ? RGBA(15, 15, 15) : RGBA(245, 245, 245);
-        float ty2 = iy + (itemH - lh) * 0.5f;
+        const RowText rt = FitRow(r, it, sel);
+        float ty2 = iy + (itemH - r.LineHeight(FONT_ITEM, rt.size)) * 0.5f;
         if (it.kind == K_SECTION) {
             r.Rect(x, iy, W, itemH, C(RGBA(0, 0, 0, 120)));
             r.Rect(x + pad, iy + itemH * 0.5f, W - 2 * pad, 1.0f * s + 0.5f, C(Fade(th.accent, 0.5f)));
@@ -410,7 +499,7 @@ void Menu::Draw(Renderer& r, double now, float dt) {
             continue;
         }
         if (sel) r.Rect(x, iy, 4.0f * s, itemH, C(th.accent));
-        r.Text(x + pad, ty2, FONT_ITEM, it.label.c_str(), C(fg));
+        r.Text(x + pad, ty2, FONT_ITEM, rt.label.c_str(), C(fg), ALIGN_LEFT, rt.size);
         float rx = x + W - pad;
         switch (it.kind) {
         case K_TOGGLE: {
@@ -425,7 +514,7 @@ void Menu::Draw(Renderer& r, double now, float dt) {
             float tx = rx - 8 * s, cy = iy + itemH * 0.5f, h2 = 6.0f * s;
             r.Tri(tx, cy - h2, tx + 8 * s, cy, tx, cy + h2, C(fg));
             if (!it.value.empty())
-                r.Text(tx - 10 * s, ty2, FONT_ITEM, it.value.c_str(), C(sel ? RGBA(40, 40, 40) : RGBA(170, 200, 255)), ALIGN_RIGHT);
+                r.Text(tx - 10 * s, ty2, FONT_ITEM, rt.value.c_str(), C(sel ? RGBA(40, 40, 40) : RGBA(170, 200, 255)), ALIGN_RIGHT, rt.size);
             break;
         }
         case K_VALUE:
@@ -436,11 +525,11 @@ void Menu::Draw(Renderer& r, double now, float dt) {
             if (it.kind == K_VALUE && sel) {
                 float h2 = 5.5f * s, cy = iy + itemH * 0.5f, aw2 = 7.0f * s;
                 r.Tri(rx - aw2, cy - h2, rx, cy, rx - aw2, cy + h2, C(fg));             // >
-                float vw = r.Text(rx - aw2 - 6 * s, ty2, FONT_ITEM, it.value.c_str(), C(vc), ALIGN_RIGHT);
+                float vw = r.Text(rx - aw2 - 6 * s, ty2, FONT_ITEM, rt.value.c_str(), C(vc), ALIGN_RIGHT, rt.size);
                 float lx = rx - aw2 - 6 * s - vw - 6 * s;
                 r.Tri(lx, cy - h2, lx, cy + h2, lx - aw2, cy, C(fg));                   // <
             } else {
-                r.Text(rx, ty2, FONT_ITEM, it.value.c_str(), C(vc), ALIGN_RIGHT);
+                r.Text(rx, ty2, FONT_ITEM, rt.value.c_str(), C(vc), ALIGN_RIGHT, rt.size);
             }
             break;
         }
@@ -456,20 +545,35 @@ void Menu::Draw(Renderer& r, double now, float dt) {
     bool canUp = lv.scroll > 0, canDown = lv.scroll + visible < n;
     r.Tri(cx - aw, cy - 2 * s, cx + aw, cy - 2 * s, cx, cy - 2 * s - ah, C(canUp ? RGBA(255, 255, 255) : RGBA(90, 90, 90)));
     r.Tri(cx - aw, cy + 2 * s, cx, cy + 2 * s + ah, cx + aw, cy + 2 * s, C(canDown ? RGBA(255, 255, 255) : RGBA(90, 90, 90)));
-    r.Text(x + W - pad, y + (footH - sh) * 0.5f, FONT_SMALL, "v0.34.1", C(RGBA(120, 120, 120)), ALIGN_RIGHT);
+    r.Text(x + W - pad, y + (footH - sh) * 0.5f, FONT_SMALL, "v0.35", C(RGBA(120, 120, 120)), ALIGN_RIGHT);
     y += footH;
 
     // --- description ---
-    if (n > 0 && !items_[lv.sel].desc.empty()) {
-        y += 6.0f * s;
-        auto lines = Wrap(r, FONT_SMALL, items_[lv.sel].desc, W - 2 * pad);
-        float dh = sh * lines.size() + 16.0f * s;
-        r.Rect(x, y, W, 3.0f * s, C(th.accent));
-        r.Rect(x, y + 3.0f * s, W, dh, C(RGBA(0, 0, 0, 210)));
-        float ly = y + 3.0f * s + 8.0f * s;
-        for (auto& l : lines) {
-            r.Text(x + pad, ly, FONT_SMALL, l.c_str(), C(RGBA(235, 235, 235)));
-            ly += sh;
+    if (n > 0) {
+        const Item& it = items_[lv.sel];
+        std::string text = it.desc;
+        if (it.kind != K_SECTION && FitRow(r, it, true).cut)  // the row shows only a part: the full text comes first here
+            text = it.label + (it.value.empty() ? "" : ": " + it.value) + (text.empty() ? "" : "\n" + text);
+        if (!text.empty()) {
+            auto lines = Wrap(r, FONT_SMALL, text, W - 2 * pad);
+            float dx = x, dy = y + 6.0f * s, margin = 12.0f * s;
+            auto boxH = [&]() { return 3.0f * s + sh * lines.size() + 16.0f * s; };
+            if (dy + boxH() > r.Height() - margin) {  // no room below the menu: beside it, next to the list
+                float side = rightSide ? x - 8.0f * s - W : x + W + 8.0f * s;
+                if (side >= 0.0f && side + W <= r.Width()) dx = side, dy = listTop;
+                size_t maxLines = (size_t)(std::max)(1.0f, (r.Height() - margin - dy - 19.0f * s) / sh);
+                if (lines.size() > maxLines) {
+                    lines.resize(maxLines);
+                    lines.back() = CutTo(r, FONT_SMALL, lines.back() + " ....", W - 2 * pad, 1.0f);
+                }
+            }
+            r.Rect(dx, dy, W, 3.0f * s, C(th.accent));
+            r.Rect(dx, dy + 3.0f * s, W, boxH() - 3.0f * s, C(RGBA(0, 0, 0, 210)));
+            float ly = dy + 11.0f * s;
+            for (auto& l : lines) {
+                r.Text(dx + pad, ly, FONT_SMALL, l.c_str(), C(RGBA(235, 235, 235)));
+                ly += sh;
+            }
         }
     }
 }

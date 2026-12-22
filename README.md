@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/lucylicious23/HP2Menu/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2f81f7?style=for-the-badge" alt="Download the latest release"></a>
-  <img src="https://img.shields.io/badge/version-0.34.1-30363d?style=for-the-badge" alt="Version 0.34.1">
+  <img src="https://img.shields.io/badge/version-0.35-30363d?style=for-the-badge" alt="Version 0.35">
   <img src="https://img.shields.io/badge/game-1.32.20--R-30363d?style=for-the-badge" alt="Game version 1.32.20-R">
   <img src="https://img.shields.io/badge/license-MIT-30363d?style=for-the-badge" alt="MIT License">
 </p>
@@ -21,7 +21,7 @@
 
 ![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/hero.jpg)
 
-With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera that also films replays, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
+With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera that also films replays, a full physics editor, night, thunderstorms, rain and snow, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
 
 > [!NOTE]
 > Unofficial fan project. Not affiliated with or endorsed by Electronic Arts. *Need for Speed* and *Hot Pursuit 2* are trademarks of Electronic Arts Inc. This repository contains no game files. You need your own copy of the game.
@@ -48,7 +48,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 ![The cinema camera page and a roadside shot of the race](docs/images/cinema.jpg)
 
-- Free camera with zoom, roll and photo mode. Screenshots on F12, with or without the menu.
+- Photo mode on F7: free camera, no HUD, cinema bars and stopped time with one key. The free camera also works alone, with zoom and roll. Screenshots on F12, with or without the menu.
 - A cinema camera that films the race like a TV broadcast: roadside cameras, crane shots, tracking shots and helicopter views, with cuts between them.
 - Better replays. The PC version offers a replay only in the end-of-race menu, and shows it with its ordinary cameras. HP2Menu adds the cinema camera and the free camera, starts a replay in the middle of a race, brings back the hidden "Quit To Replay" button in the pause menu, and can run a replay automatically after each race, as on the PlayStation 2.
 - Car cameras, camera paths from keyframes, and spectating any car on the track.
@@ -63,6 +63,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 - A day that passes in game time, from night through sunrise and noon to sunset. The sun and moon move, and car shadows turn with them.
 - Thunderstorms with lightning, and rain with streaks and drops on the lens.
 - Wet roads with tyre spray and slightly less grip.
+- Snow that falls, settles on the track and makes it slippery. The wheels use a snow effect that the developers finished but never switched on.
 - Moods such as haze, sunset, thick fog and night. The headlight glows, which the PC version switched off, work again.
 
 ### <img src="docs/icons/tuning.svg" width="24" height="24" alt=""> Physics and tuning
@@ -77,7 +78,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 ![3D overlays: the AI driving paths, road edges and boxes around the cars](docs/images/overlays.jpg)
 
-- Start pursuits, call backup, roadblocks and the helicopter. Choose how arrests work.
+- Start pursuits, call backup, roadblocks and the helicopter. Choose how arrests work. Bring the police into Free Run, where the game has none.
 - Control opponents, police and traffic as groups or car by car, and line them up in formations.
 - Chaos mode, gravity in any direction, slow motion and bullet time.
 - 3D overlays show the AI's driving paths and the police arrest and threat radii.
@@ -154,7 +155,7 @@ Step-by-step instructions and troubleshooting are in [docs/INSTALL.md](docs/INST
 | Change a value | Left/Right or Num 4/6, Shift for x10 | Left/Right, trigger for x10 |
 | Select | Enter or Num 5 | A |
 | Back | Backspace or Num 0 | B |
-| Free camera on/off | F7 | RB + D-pad right |
+| Photo mode on/off | F7 | RB + D-pad right |
 | Autopilot on/off | F6 | RB + D-pad up |
 | Screenshot (PNG, with or without the menu) | F12 | RB + D-pad down |
 
@@ -162,7 +163,7 @@ All controls, including the free camera and driving, are listed in [docs/INSTALL
 
 ## Project status
 
-Version 0.34.1 is the first public release. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
+Version 0.34.1 was the first public release, 0.35 is the current version. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
 
 > [!WARNING]
 > Known problems:
@@ -186,7 +187,7 @@ You need Visual Studio 2022 with *Desktop development with C++*. Visual Studio 2
 build.bat
 ```
 
-The plugin is written to `build\HP2Menu.asi`. `release.bat 0.34.1` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The plugin is written to `build\HP2Menu.asi`. `release.bat 0.35` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## How this was made
 

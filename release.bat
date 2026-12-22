@@ -1,9 +1,9 @@
 @echo off
-rem Builds HP2Menu and packs the release ZIP:  release.bat 0.34.1  ->  release\HP2Menu-0.34.1.zip
+rem Builds HP2Menu and packs the release ZIP:  release.bat 0.35  ->  release\HP2Menu-0.35.zip
 rem The ZIP holds scripts\HP2Menu.asi, scripts\HP2Menu.ini (dist\, the shipped defaults), a read-me and the license.
 setlocal
 if "%~1"=="" (
-    echo Usage: release.bat VERSION   for example: release.bat 0.34.1
+    echo Usage: release.bat VERSION   for example: release.bat 0.35
     exit /b 1
 )
 cd /d "%~dp0"
