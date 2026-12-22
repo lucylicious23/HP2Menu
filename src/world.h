@@ -188,6 +188,14 @@ struct TrackLightCfg {
     float amount = 1.0f;  // 0..1.5
 };
 extern TrackLightCfg trackLight;
+struct LampCfg {           // v0.37: headlights and police lights light up the track (roadlight.cpp), the darker the more
+    bool on = true;
+    float power = 1.0f;    // 0..2
+    float reach = 60.0f;   // metres
+    bool cops = true;      // the light bars throw red and blue
+};
+extern LampCfg lamps;
+bool TrackIsDark();        // dark enough for the lamps to show
 extern DayCfg day;
 extern StormCfg storm;
 extern RainCfg rain;

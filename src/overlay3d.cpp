@@ -7,6 +7,7 @@
 
 #include "d3d8min.h"
 #include "game.h"
+#include "roadlight.h"
 #include "util.h"
 
 namespace overlay3d {
@@ -274,6 +275,7 @@ void SubmitSafe(uintptr_t vp) {
 }
 
 void __fastcall EndWorldHook(uintptr_t vp, int edx) {
+    if (vp && vp == util::ReadOr<uintptr_t>(kWorldVp, 0) && util::ReadOr<uint8_t>(vp + VP_ACTIVE, 0)) roadlight::Draw(vp);
     if (!g_inHook && Any() && vp && vp == util::ReadOr<uintptr_t>(kWorldVp, 0) && util::ReadOr<uint8_t>(vp + VP_ACTIVE, 0)) {
         g_inHook = true;
         if (BuildSafe()) SubmitSafe(vp);

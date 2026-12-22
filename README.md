@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/lucylicious23/HP2Menu/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2f81f7?style=for-the-badge" alt="Download the latest release"></a>
-  <img src="https://img.shields.io/badge/version-0.36-30363d?style=for-the-badge" alt="Version 0.36">
+  <img src="https://img.shields.io/badge/version-0.37-30363d?style=for-the-badge" alt="Version 0.37">
   <img src="https://img.shields.io/badge/game-1.32.20--R-30363d?style=for-the-badge" alt="Game version 1.32.20-R">
   <img src="https://img.shields.io/badge/license-MIT-30363d?style=for-the-badge" alt="MIT License">
 </p>
@@ -63,6 +63,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 - A day that passes in game time, from night through sunrise and noon to sunset. The sun and moon move, car shadows turn with them, and the light painted into the tracks follows.
 - Thunderstorms with lightning, and rain with streaks and drops on the lens.
 - Wet roads with tyre spray and less grip.
+- Headlights light up the track in the dark, and police light bars throw red and blue on the road.
 - Snow that falls, settles on the track and makes it slippery. The wheels use a snow effect that the developers finished but never switched on.
 - Moods such as haze, sunset, thick fog and night. The headlight glows, which the PC version switched off, work again.
 
@@ -79,6 +80,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 ![3D overlays: the AI driving paths, road edges and boxes around the cars](docs/images/overlays.jpg)
 
 - Start pursuits, call backup, roadblocks and the helicopter. Choose how arrests work. Bring the police into Free Run, where the game has none, with up to 12 cars.
+- Wreck police cars until the pursuit is over, as in the PlayStation 2 version, and drop spike strips on the road. The helicopter can drop them too.
 - Control opponents, police and traffic as groups or car by car, and line them up in formations.
 - Chaos mode, gravity in any direction, slow motion and bullet time.
 - 3D overlays show the AI's driving paths and the police arrest and threat radii.
@@ -163,7 +165,7 @@ All controls, including the free camera and driving, are listed in [docs/INSTALL
 
 ## Project status
 
-Version 0.34.1 was the first public release, 0.36 is the current version. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
+Version 0.34.1 was the first public release, 0.37 is the current version. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
 
 > [!WARNING]
 > Known problems:
@@ -187,7 +189,7 @@ You need Visual Studio 2022 with *Desktop development with C++*. Visual Studio 2
 build.bat
 ```
 
-The plugin is written to `build\HP2Menu.asi`. `release.bat 0.36` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The plugin is written to `build\HP2Menu.asi`. `release.bat 0.37` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## How this was made
 

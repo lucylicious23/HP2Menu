@@ -49,6 +49,8 @@ struct SpeechBank { int row = -1, lines = 0; char label[48] = {}; };
 int SpeechBanks(SpeechBank* out, int max);  // registered banks of the runtime table 0x82E838 (450 rows)
 bool SpeechReady();
 bool PlaySpeech(int row, int line, bool interrupt);  // Speech::PlayBankLine 0x5239D0, bypasses the radio filter
+bool PlayNamed(const char* bank, int line);          // by name, line 1-based (negative: from the end); queued behind what is playing
+int LastUnit();                                      // 19 / 27 / 31 / 46: the police unit the game last let speak, 0 = none yet
 bool StopSpeech();                                   // 0x5241D0: clears the speech stream (announcer too)
 // statistics of what the game itself picks (scripts\HP2Menu_speech.tsv, kept across sessions)
 int HeardCount(int row, int line);

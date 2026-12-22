@@ -10,6 +10,8 @@
 #include "pad.h"
 #include "physics.h"
 #include "audio.h"
+#include "copwreck.h"
+#include "spikes.h"
 #include "input.h"
 #include "menu.h"
 #include "renderer.h"
@@ -112,6 +114,10 @@ void LoadSettings() {
     S.freeRoamAuto = I("FreeRoamAuto", 1) != 0;
     S.copsMode = (std::min)((std::max)(I("CopsInOtherModes", 0), 0), 2);
     S.copsBig = I("LargePoliceForce", 0) != 0;
+    copwreck::on = GetPrivateProfileIntA("Police", "WreckCops", 0, g_ini) != 0;
+    copwreck::tough = (std::min)((std::max)((int)GetPrivateProfileIntA("Police", "WreckCopsTough", 1, g_ini), 0), 2);
+    copwreck::radio = GetPrivateProfileIntA("Police", "WreckCopsRadio", 1, g_ini) != 0;
+    spikes::heliDrops = (std::min)((std::max)((int)GetPrivateProfileIntA("Police", "HeliDrops", 0, g_ini), 0), 3);
     S.cutContent = I("CutContent", 0) & 7;
     S.telemetry = I("Telemetry", 0) != 0;
     S.foldSections = I("SectionsAsSubmenus", 1) != 0;
@@ -194,6 +200,11 @@ void LoadSettings() {
         world::trackLight.on = GetPrivateProfileIntA("World", "TrackLight", 1, g_ini) != 0;
         int tl = (int)GetPrivateProfileIntA("World", "TrackLightPercent", 100, g_ini);
         world::trackLight.amount = (tl < 0 ? 0 : tl > 150 ? 150 : tl) / 100.0f;
+        world::lamps.on = GetPrivateProfileIntA("World", "LampLight", 1, g_ini) != 0;
+        world::lamps.cops = GetPrivateProfileIntA("World", "LampLightCops", 1, g_ini) != 0;
+        int lp = (int)GetPrivateProfileIntA("World", "LampLightPercent", 100, g_ini), lr = (int)GetPrivateProfileIntA("World", "LampReach", 60, g_ini);
+        world::lamps.power = (lp < 0 ? 0 : lp > 200 ? 200 : lp) / 100.0f;
+        world::lamps.reach = (float)(lr < 20 ? 20 : lr > 150 ? 150 : lr);
     }
     {  // the look of the rain (on / off is not kept, like the day cycle and the storm)
         auto RF = [](const char* k, float d, float lo, float hi) {
@@ -392,6 +403,16 @@ void SaveSettings() {
     IniPut("World", "TrackLight", world::trackLight.on ? "1" : "0");
     sprintf_s(b, "%d", (int)(world::trackLight.amount * 100.0f + 0.5f));
     IniPut("World", "TrackLightPercent", b);
+    IniPut("World", "LampLight", world::lamps.on ? "1" : "0");
+    IniPut("World", "LampLightCops", world::lamps.cops ? "1" : "0");
+    IniPut("Police", "WreckCops", copwreck::on ? "1" : "0");
+    IniPut("Police", "WreckCopsTough", copwreck::tough == 0 ? "0" : copwreck::tough == 1 ? "1" : "2");
+    IniPut("Police", "WreckCopsRadio", copwreck::radio ? "1" : "0");
+    IniPut("Police", "HeliDrops", std::to_string(spikes::heliDrops).c_str());
+    sprintf_s(b, "%d", (int)(world::lamps.power * 100.0f + 0.5f));
+    IniPut("World", "LampLightPercent", b);
+    sprintf_s(b, "%d", (int)(world::lamps.reach + 0.5f));
+    IniPut("World", "LampReach", b);
     const world::RainCfg& r = world::rain;
     auto RW = [&b](const char* k, float v) {
         sprintf_s(b, "%.3f", v);
@@ -628,7 +649,7 @@ void ChaseWriteRaw(const ChaseVal& c, float raw) {
 }
 int g_startLevelSel = 0;            // 0 = game decides
 int g_rbFormation = 2;
-bool g_noSpikes = false, g_heliNoBarrels = false, g_copDriver = false;  // code patches
+bool g_noSpikes = false, g_copDriver = false;  // code patches
 
 // AI racers
 Forced<float> g_glueSlow, g_glueFast;
@@ -962,6 +983,7 @@ void VehicleTick(uintptr_t car) {
         }
     }
     if (g_noDamage && game::DamagePercent(car) > 0.0f) game::SetDamage(car, 0.0f);
+    if (g_noDamage) game::ClearHarm(car);  // the smoke counts on its own, also with damage switched off
     if (g_twoWheels) TwoWheelTick(car);
     if (g_spin) SpinTick(car);
 }
@@ -1448,13 +1470,13 @@ void VehiclePage(Menu& m) {
     } else {
         m.Info("Status", L("kein Rennen aktiv", "no race running"), L("Die Fahrzeugfunktionen wirken nur während eines Rennens.", "Vehicle features only work during a race."));
     }
-    if (m.Action(L("Reparieren", "Repair"), L("Setzt alle Schäden zurück und repariert platte Reifen.",
-                                             "Resets all damage and fixes flat tyres."))) {
+    if (m.Action(L("Reparieren", "Repair"), L("Setzt alle Schäden zurück, repariert platte Reifen und stellt den Motorqualm ab.",
+                                             "Resets all damage, fixes flat tyres and stops the engine smoke."))) {
         bool ok = game::SetDamage(car, 0.0f);
         game::RepairTyres(car);
         m.Notify(ok ? L("Auto repariert", "Car repaired") : L("Schadensmodell nicht aktiv", "Damage model not active"));
     }
-    m.Toggle(L("Unzerstörbar", "Indestructible"), g_noDamage, L("Repariert das Auto automatisch, sobald es Schaden nimmt.", "Repairs the car automatically as soon as it takes damage."));
+    m.Toggle(L("Unzerstörbar", "Indestructible"), g_noDamage, L("Repariert das Auto automatisch, sobald es Schaden nimmt. Der Motor qualmt dann auch nicht.", "Repairs the car automatically as soon as it takes damage. The engine does not smoke either."));
     if (m.Action(L("Auf die Straße setzen", "Put back on road"),
                  L("Die Reset-Funktion des Spiels, nur ohne die Sperre während einer Verfolgung.",
                    "The game's own reset, without the pursuit lockout."))) {
@@ -1586,7 +1608,7 @@ void VehiclePage(Menu& m) {
             m.Notify(game::RepairTyres(car) ? L("Reifen repariert", "Tyres fixed") : L("Ging nicht", "Did not work"));
     }
     m.Section(L("SCHADEN & KAROSSERIE", "DAMAGE & BODYWORK"));
-    if (m.Action(L("Totalschaden", "Wreck it"), L("Alle Zonen auf 100 % - nur für die Optik.", "All zones to 100 % - just for the looks."))) {
+    if (m.Action(L("Totalschaden", "Wreck it"), L("Alle Zonen auf 100 % und Qualm aus dem Motor - nur für die Optik.", "All zones to 100 % and smoke from the engine - just for the looks."))) {
         game::SetDamage(car, 100.0f);
         m.Notify(L("Totalschaden!", "Totalled!"));
     }
@@ -1662,10 +1684,12 @@ void GroupActions(Menu& m, Group g) {
         m.Notify(L("%d Gegner hinter dir", "%d racers behind you"), n);
     }
     if (g != G_TRAFFIC && m.Action(cops ? L("Cops schrotten", "Wreck cops") : L("Gegner schrotten", "Wreck racers"),
-                 L("Setzt ihr Schadensmodell auf 100 % (nur wenn Schaden aktiv ist).", "Sets their damage model to 100 % (only if damage is enabled)."))) {
+                 cops ? L("Cops in einer Verfolgung bleiben mit qualmendem Motor liegen und sind raus. Alle anderen sehen nur kaputt aus (wenn Schaden aktiv ist).",
+                          "Cops in a pursuit stop with a smoking engine and are out of it. All others only look wrecked (if damage is enabled).")
+                      : L("Setzt ihr Schadensmodell auf 100 % (nur wenn Schaden aktiv ist).", "Sets their damage model to 100 % (only if damage is enabled)."))) {
         int n = 0;
         for (int i = 0; i < game::kMaxCars; ++i)
-            if (InGroup(i, g) && game::SetDamage(game::CarAt(i), 100.0f)) ++n;
+            if (InGroup(i, g) && (copwreck::Wreck(game::CarAt(i)) || game::SetDamage(game::CarAt(i), 100.0f))) ++n;
         m.Notify(n ? L("%d Autos geschrottet", "%d cars wrecked") : L("Schadensmodell nicht aktiv", "Damage model not active"), n);
     }
 }
@@ -1685,6 +1709,7 @@ void OtherCarsPage(Menu& m) {
         std::string right = d >= 0 ? F("%.0f m", d) : "";
         if (g_frozenMask & (1u << i)) right = L("fest · ", "held · ") + right;
         if (IsParked(car)) right = L("geparkt · ", "parked · ") + right;
+        if (copwreck::IsWreck(car)) right = L("Schrott · ", "wrecked · ") + right;
         if (m.Sub(CarLabel(i).c_str(), CarPage, nullptr, right.c_str())) g_selCar = i;
     }
     m.Section("COPS");
@@ -2049,7 +2074,7 @@ void CarPage(Menu& m) {
     if (m.Action(L("Auf die Straße setzen", "Put back on road"), L("Die Reset-Funktion des Spiels für dieses Auto.", "The game's own reset for this car.")))
         m.Notify(game::CarReset(car, 15.65f) ? L("Zurückgesetzt", "Reset done") : L("Reset gerade nicht möglich", "Reset not possible right now"));
     if (m.Action(L("Reparieren", "Repair"))) m.Notify(game::SetDamage(car, 0.0f) ? L("Repariert", "Repaired") : L("Schadensmodell nicht aktiv", "Damage model not active"));
-    if (m.Action(L("Schrotten", "Wreck"))) m.Notify(game::SetDamage(car, 100.0f) ? L("Geschrottet", "Wrecked") : L("Schadensmodell nicht aktiv", "Damage model not active"));
+    if (m.Action(L("Schrotten", "Wreck"))) m.Notify(copwreck::Wreck(car) || game::SetDamage(car, 100.0f) ? L("Geschrottet", "Wrecked") : L("Schadensmodell nicht aktiv", "Damage model not active"));
     CarAiSection(m, car);
 }
 
@@ -4550,6 +4575,63 @@ void CopsPage(Menu& m) {
     m.Int(L("Startstufe neuer Verfolgungen", "Level of new pursuits"), g_startLevelSel, 0, 5, 1, g_startLevelSel ? L("Stufe %d", "level %d") : L("normal", "normal"),
           L("Der versteckte Wert startPursuitLevel: Jede neue Verfolgung beginnt auf dieser Stufe (1-5).", "The hidden value startPursuitLevel: every new pursuit starts at this level (1-5)."));
 
+    m.Section(L("NAGELBÄNDER & HUBSCHRAUBER", "SPIKE STRIPS & HELICOPTER"));
+    {
+        static const char* const kDe[] = {"Fässer (normal)", "Fässer + Bänder", "nur Bänder", "nichts"};
+        static const char* const kEn[] = {"barrels (normal)", "barrels + strips", "strips only", "nothing"};
+        if (m.List(L("Hubschrauber wirft", "Helicopter drops"), spikes::heliDrops, S.lang == 1 ? kDe : kEn, 4,
+                   L("Auf der PlayStation 2 legt er dir Nagelbänder vor das Auto, am PC wirft er Fässer. Das Band liegt sofort auf der Straße, je schneller du bist, desto weiter vorn. Neu und noch nicht erprobt.",
+                     "On the PlayStation 2 it puts spike strips in front of your car, on the PC it drops barrels. The strip lies on the road at once, further ahead the faster you go. New and not tried out yet.")))
+            SaveSettings();
+        auto say = [&](spikes::Result r) {
+            m.Notify(r == spikes::OK        ? L("Nagelband liegt", "Spike strip is down")
+                     : r == spikes::NOFREE  ? L("Kein Nagelband frei (Straßensperre)", "No spike strip free (roadblock)")
+                     : r == spikes::NOROAD  ? L("Dort ist keine Straße", "No road there")
+                     : r == spikes::NORACE  ? L("Kein Rennen aktiv", "No race running")
+                                            : L("Ging nicht", "Failed"));
+        };
+        if (m.Action(L("Nagelband hinter mir ablegen", "Drop a spike strip behind me"),
+                     L("Quer über die Straße, direkt hinter deinem Auto. Gegner und auch Cops fahren sich daran die Reifen platt. Das Spiel hat zwei Bänder, Straßensperren brauchen dieselben. Liegen beide, wandert das ältere mit.",
+                       "Across the road, right behind your car. Opponents and cops too get flat tyres from it. The game has two strips and roadblocks need the same ones. If both are out, the older one is moved.")))
+            say(spikes::Behind(game::PlayerCar()));
+        if (m.Action(L("Nagelband vor mich legen", "Put a spike strip ahead of me"),
+                     L("Auf der Straße vor dir, je nach Tempo 50 bis 180 m entfernt. Trifft auch dich, außer „Nagelbänder wirkungslos“ ist an.",
+                       "On the road ahead, 50 to 180 m away depending on your speed. It gets you too, unless \"Spike strips harmless\" is on.")))
+            say(spikes::Ahead(game::PlayerCar()));
+        int laid = spikes::Laid(), freeStrips = spikes::Free();
+        if (m.Action(L("Meine Nagelbänder wegräumen", "Clear my spike strips"), L("Sonst verschwinden sie nach 90 Sekunden oder wenn du 400 m weg bist.", "Otherwise they go after 90 seconds or once you are 400 m away."),
+                     freeStrips < 0 ? "-" : F(L("%d liegen, %d frei", "%d out, %d free"), laid, freeStrips).c_str()))
+            spikes::Clear();
+    }
+
+    m.Section(L("SCHROTTBARE COPS", "WRECKABLE COPS"));
+    if (m.Toggle(L("Cops sind schrottbar", "Cops can be wrecked"), copwreck::on,
+                 L("Wie auf der PlayStation 2: Harte Treffer gegen Autos und Wände setzen einem Cop zu, bis er mit qualmendem Motor liegen bleibt. Ist der letzte raus, endet die Verfolgung sofort. Das Spiel räumt das Wrack weg, sobald du weit genug weg bist. Neu und noch nicht erprobt.",
+                   "Like on the PlayStation 2: hard hits against cars and walls wear a cop down until he stops with a smoking engine. Once the last one is out, the pursuit ends at once. The game clears the wreck away when you are far enough off. New and not tried out yet.")))
+        SaveSettings();
+    if (copwreck::on) {
+        static const char* const kDe[] = {"wenig", "normal", "viel"};
+        static const char* const kEn[] = {"little", "normal", "a lot"};
+        if (m.List(L("  Halten aus", "  They can take"), copwreck::tough, S.lang == 1 ? kDe : kEn, 3,
+                   L("Zählt, wie stark ein Aufprall den Cop abbremst. Normal: ein Treffer mit 90 km/h Tempoverlust reicht, sonst mehrere kleinere. Wenig: 50 km/h, viel: 150 km/h.",
+                     "What counts is how much speed an impact takes off the cop. Normal: one hit that costs him 90 km/h is enough, otherwise several smaller ones. Little: 50 km/h, a lot: 150 km/h.")))
+            SaveSettings();
+        if (m.Toggle(L("  Funk dazu", "  Radio lines"), copwreck::radio,
+                     L("Passende Sprüche aus den Aufnahmen des Spiels, zum Beispiel „He's wrecked!“ von einem Kollegen.",
+                       "Fitting lines from the game's own recordings, for example \"He's wrecked!\" from a colleague.")))
+            SaveSettings();
+        std::string cond;
+        int chaseNow = game::PlayerChase();
+        for (int i = 0; chaseNow >= 0 && i < 3 && i < util::ReadOr<int>(game::GetChase(chaseNow).addr + game::CH_COPCOUNT, 0); ++i) {
+            uintptr_t cop = util::Ptr(game::GetChase(chaseNow).addr + game::CH_COPS + i * 4);
+            int d = cop ? copwreck::Damage(util::Ptr(cop + game::ENT_CAR)) : -1;
+            if (d >= 0) cond += F(cond.empty() ? "%d %%" : " · %d %%", 100 - d);
+        }
+        m.Info(L("  Zustand deiner Verfolger", "  Shape of your pursuers"), cond.empty() ? "-" : cond.c_str(),
+               L("Was die Cops in deiner Verfolgung noch aushalten. Bei 0 % bleibt einer liegen.", "What the cops in your pursuit can still take. At 0 % one stops for good."));
+        m.Info(L("  Geschrottet in diesem Rennen", "  Wrecked in this race"), F("%d", copwreck::Wrecked()).c_str());
+    }
+
     m.Section(L("SCHUTZ", "PROTECTION"));
     m.Toggle(L("Cops einfrieren", "Freeze cops"), g_freezeCopsOn,
              L("Der versteckte Schalter freezeCops: Cops erkennen dich nicht mehr und bleiben passiv. Das Spiel hält damit auch die Gegner an - das Menü patcht diese Abfrage für Gegner weg, sie fahren weiter.",
@@ -4567,9 +4649,6 @@ void CopsPage(Menu& m) {
     m.Toggle(L("Nagelbänder wirkungslos", "Spike strips harmless"), g_noSpikes,
              L("Patcht den Reifentest für dein Auto weg. Schon platte Reifen repariert 'Reparieren' unter Fahrzeug.",
                "Patches out the tyre check for your car. Tyres that are already flat: use 'Repair' under Vehicle."));
-    m.Toggle(L("Hubschrauber wirft nichts", "Helicopter drops nothing"), g_heliNoBarrels,
-             L("Der Hubschrauber fliegt und verfolgt weiter, wirft aber keine Fässer mehr.",
-               "The helicopter still flies and chases you but no longer drops barrels."));
 
     m.Section(L("VERFOLGUNG", "PURSUIT"));
     m.Toggle(L("Countdown hält nie an", "Countdown never holds"), g_noHold,
@@ -5333,6 +5412,8 @@ void TrafficItems(Menu& m) {
         world::RespawnTraffic(), m.Notify(L("Verkehr wird neu verteilt", "Redistributing traffic"));
 }
 
+bool Percent(Menu& m, const char* label, float& v, int most, const char* desc = nullptr);
+
 void VehicleLightsSection(Menu& m) {
     const bool de = S.lang == 1;
     unsigned hooks = world::Installed();
@@ -5341,8 +5422,20 @@ void VehicleLightsSection(Menu& m) {
         static const char* const kHeadDe[] = {"aus (wie im Spiel)", "dein Auto", "alle Autos"};
         static const char* const kHeadEn[] = {"off (as in the game)", "your car", "all cars"};
         m.List(L("Scheinwerfer", "Headlights"), world::vis.headlights, de ? kHeadDe : kHeadEn, 3,
-               L("Die Scheinwerfer-Glows sind im PC-Spiel eingebaut, aber fest abgeschaltet. Es sind Leuchtpunkte, keine Lichtkegel. Autos ohne Scheinwerfer-Punkte in ihrer vehicle.ini bleiben dunkel.",
-                 "The headlight glows are built into the PC game but hard-wired off. They are glowing lights, no light beams. Cars without headlight points in their vehicle.ini stay dark."));
+               L("Die Leuchtpunkte sind im PC-Spiel eingebaut, aber fest abgeschaltet. Bei Dunkelheit wirft das Auto dazu Licht auf die Strecke (Schalter darunter) - auch Modelle ohne Leuchtpunkte.",
+                 "The glowing spots are built into the PC game but hard-wired off. In the dark the car also throws light onto the track (switch below) - even models without glowing spots."));
+        {
+            bool ch = m.Toggle(L("Licht auf der Strecke", "Light on the track"), world::lamps.on,
+                               L("Scheinwerfer beleuchten Straße, Wände und Bäume, je dunkler, desto mehr. Bei Tag sieht man nichts davon. Schatten wirft das Licht nicht.",
+                                 "Headlights light up the road, walls and trees, the darker the more. By day there is nothing to see. The light casts no shadows."));
+            if (world::lamps.on) {
+                ch |= Percent(m, L("  Wie hell", "  How bright"), world::lamps.power, 200);
+                ch |= m.Float(L("  Reichweite", "  Reach"), world::lamps.reach, 20.0f, 150.0f, 5.0f, "%.0f m");
+                ch |= m.Toggle(L("  Blaulicht auch", "  Police lights too"), world::lamps.cops, L("Der Lichtbalken der Polizei wirft Rot und Blau auf die Umgebung.", "The light bar of the police throws red and blue onto the surroundings."));
+                if (!world::TrackIsDark()) m.Info(L("  Gerade", "  Right now"), L("zu hell - bei Nacht oder Abend testen", "too bright - try it at night or in the evening"));
+            }
+            if (ch) SaveSettings();
+        }
         m.Toggle(L("Auch weitere Modelle", "More models too"), world::vis.headlightsBones,
                  L("10 Modelle haben Scheinwerfer-Knochen, aber nur F50 und VX220 nutzen sie. Das Menü hängt bei 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper und Z8 einen weißen Glow aus ihrem eigenen Satz an - so wie es der Lader des Spiels täte.",
                    "10 models have headlight bones, but only the F50 and VX220 use them. The menu attaches a white glow from their own set on the 911, Barchetta, Crown Victoria, Diablo, Modena, Speedster, Viper and Z8 - the way the game's loader would."));
@@ -5364,7 +5457,7 @@ void VehicleLightsSection(Menu& m) {
 }
 
 // a share 0..1 shown and changed in steps of 5 %
-bool Percent(Menu& m, const char* label, float& v, int most, const char* desc = nullptr) {
+bool Percent(Menu& m, const char* label, float& v, int most, const char* desc) {
     int p = (int)(v * 100.0f + 0.5f);
     if (!m.Int(label, p, 0, most, 5, "%d %%", desc)) return false;
     v = p / 100.0f;
@@ -6420,7 +6513,7 @@ void OnFrame(IDirect3DDevice8* dev) {
         g_menu.Notify(L("Tempomat aus (gebremst)", "Cruise control off (braked)"));
     }
     game::SetPatch(game::PATCH_SPIKES_PLAYER, g_noSpikes);
-    game::SetPatch(game::PATCH_HELI_NOBARRELS, g_heliNoBarrels);
+    spikes::noHarm = g_noSpikes;
     game::SetPatch(game::PATCH_COPDRIVER, g_copDriver);
     RaceFlowFrame();
     g_in = input::Poll(g_menu.IsOpen(), now);
@@ -6635,9 +6728,31 @@ void OnRaceInit() {
     ApplyGarage();
 }
 
+// an arrest while the race goes on (free roam): see game::ReleaseAfterBust
+void BustTick() {
+    static bool inScene = false;
+    bool scene = util::ReadOr<uint8_t>(game::kBustCinematic, 0) != 0;
+    if (!scene && inScene) {
+        game::RaceState st = game::GetRaceState();
+        if (st.ok && st.endTick < 0 && !st.finalized && game::ReleaseAfterBust())
+            g_menu.Notify(L("Verhaftet - die Fahrt geht weiter", "Busted - carry on driving"));
+    }
+    inScene = scene;
+}
+
 void OnPostTick(int tick) {
     (void)tick;
     if (!game::Ok()) return;
+    BustTick();
+    copwreck::Install();
+    copwreck::OnPostTick();
+    spikes::Install();
+    spikes::OnPostTick();
+    int left = 0;
+    if (copwreck::TakeNews(left)) {
+        if (left <= 0) g_menu.Notify(L("Letzter Cop geschrottet - Verfolgung vorbei", "Last cop wrecked - the pursuit is over"));
+        else g_menu.Notify(left == 1 ? L("Cop geschrottet - noch einer dran", "Cop wrecked - one left") : L("Cop geschrottet - noch %d dran", "Cop wrecked - %d left"), left);
+    }
     if (g_freezeRaceClock) {
         // Below 600 ticks (10 s) the game refuses Car::Reset (0x4163A0) and the stuck check (0x416900),
         // so the clock is only held from 0:10 on.

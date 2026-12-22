@@ -169,10 +169,13 @@ bool RowIsFrontend(int bank) {
 }
 
 void RecordHeard(int bank, int offset);  // speech statistics, defined below
+int g_lastUnit = 0;
+void NoteUnit(int bank);
 
 int __fastcall PlayLineHook(uintptr_t speech, int edx, int bank, int offset, int extra) {
     (void)edx;
     RecordHeard(bank, offset);  // what the game picked, also while the radio is muted
+    NoteUnit(bank);
     if (mutePoliceRadio && !RowIsFrontend(bank)) return 0;  // police radio, dispatch and location calls
     return ((PlayLineFn)kPlayLine)(speech, 0, bank, offset, extra);
 }
@@ -510,6 +513,15 @@ int RowOfBank(int bank) {
     return -1;
 }
 
+void NoteUnit(int bank) {
+    int row = RowOfBank(bank);
+    if (row < 0) return;
+    char label[48];
+    RowLabel(row, label, sizeof(label));
+    int u = atoi(label);
+    if (u == 19 || u == 27 || u == 31 || u == 46) g_lastUnit = u;
+}
+
 int LineOfOffset(int row, int offset) {
     uintptr_t hdr = util::Ptr(kBankRows + row * ROW_STRIDE + 0x54);
     int lines = hdr ? util::ReadOr<uint8_t>(hdr + 5, 0) : 0;
@@ -672,6 +684,34 @@ bool PlaySpeech(int row, int line, bool interrupt) {
     util::Log("Audio: Jukebox Bank-Zeile %d, Aufnahme %d (Offset %u) -> %d", row, line + 1, info[1], ticket);
     return true;
 }
+
+bool PlayNamed(const char* name, int line) {
+    static struct { char name[32]; int row; } cache[32];
+    static int cached = 0;
+    int row = -1;
+    for (int i = 0; i < cached && row < 0; ++i)
+        if (_stricmp(cache[i].name, name) == 0) row = cache[i].row;
+    if (row < 0) {
+        char label[48];
+        for (int i = 0; i < kRows && row < 0; ++i) {
+            if (util::ReadOr<int>(kBankRows + i * ROW_STRIDE, -1) < 0) continue;
+            RowLabel(i, label, sizeof(label));
+            if (_stricmp(label, name) == 0) row = i;
+        }
+        if (row < 0) {
+            util::Log("Audio: Bank \"%s\" nicht gefunden", name);
+            return false;
+        }
+        if (cached < 32) strncpy_s(cache[cached].name, name, _TRUNCATE), cache[cached++].row = row;
+    }
+    if (line < 0) {
+        uintptr_t hdr = util::Ptr(kBankRows + row * ROW_STRIDE + 0x54);
+        line += (hdr ? util::ReadOr<uint8_t>(hdr + 5, 0) : 0) + 1;
+    }
+    return PlaySpeech(row, line - 1, false);
+}
+
+int LastUnit() { return g_lastUnit; }
 
 // ---------------------------------------------------------------- siren
 bool SetSiren(int mode) {

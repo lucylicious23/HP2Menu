@@ -133,6 +133,9 @@ constexpr int CAR_BODY         = 0x6E8;  // rigid body*
 constexpr int CAR_SIGNEDSPEED  = 0xC3C;  // float m/s
 constexpr int CAR_LOCALVEL     = 0xC58;  // float[3] m/s, z = forward
 constexpr int CAR_STATE        = 0x1F04; // short
+// The engine smoke does not follow the bodywork: every hard hit also adds to a counter of its own (CarDamage+8, 0..1, and
+// four corners behind it), and from 0.25 on Car::UpdateExhaust (0x4181E0) smokes. The game clears it only with a new race.
+constexpr int CAR_HARM         = 0x1F18;
 constexpr int CAR_FLATTIRES    = 0x1F10; // byte mask, bit = wheel (0/1 and 2/3 are the axles, 0/1 most likely front); +4 = tick of the first puncture
 constexpr int CAR_MODEL        = 0xD2C;  // VehicleModel* (0xFE0 bytes, damage zones)
 constexpr int CAR_RESETTIMER   = 0x708;  // != 0 while a reset is running
@@ -239,11 +242,15 @@ void SendHeliHome();
 // and the Free Run screen always sets it to 0. 0 = as in the game, 1 = Free Run, 2 = also single races without police.
 void SetCopsEverywhere(int mode, bool big);  // big: 12 police cars instead of 8, 4 of them for roadblocks
 void SetBustLimit(bool unlimited);         // too many busts normally end the race
+// For a human the game only knows "arrested = race over", so nothing puts the driver back to work after the scene: he
+// stays in stop mode 4 (entity+0x194), the scene's camera (controller 6) stays on top of the stack and hides the
+// dashboard, and the cinema bars stay. When the race goes on (free roam) this undoes all three. True = something was stuck.
+bool ReleaseAfterBust();
 bool HeliPos(float out[3]);                // world position of a flying police helicopter (its body, like a car's)
 void RushHeli();                           // per tick: start an assigned helicopter without the delay
 CopResult StartPursuit(uintptr_t& copCar); // a free cop starts a chase on you; copCar = its car
 
-enum PatchId { PATCH_HELI_NOBARRELS, PATCH_SPIKES_PLAYER, PATCH_COPDRIVER, PATCH_NOLAPS, PATCH_NOBUST, PATCH_COUNT };
+enum PatchId { PATCH_SPIKES_PLAYER, PATCH_COPDRIVER, PATCH_NOLAPS, PATCH_NOBUST, PATCH_COUNT };
 // PATCH_NOLAPS: 0x4C2CDB je -> jmp in Racer::UpdateRaceProgress 0x4C2C20: the remaining distance is still measured
 //   (written through a pointer by 0x4BBD50 before the branch), but no line crossing, no lap, no finish (RE-5 C1).
 // PATCH_NOBUST: 0x4AC2E4 je -> jmp in ChaseManager 0x4AC0D0: the expired bust timer no longer arrests (RE-5 C2).
@@ -264,6 +271,8 @@ float DamagePercent(uintptr_t car);          // -1 if unknown
 // 4/5 driver/passenger door, 6 rear bumper, 7 trunk, 8/9 rear quarter driver/passenger
 float ZoneDamagePercent(uintptr_t car, int zone);  // -1 if unknown
 bool SetDamage(uintptr_t car, float pct);    // 0 = repaired, 100 = wrecked
+void SetWreckLook(uintptr_t car, bool on);   // the same for the simulation's own use (a replay computes it again): 100 or 0
+bool ClearHarm(uintptr_t car);               // only the hidden counter behind the engine smoke; true = there was some
 bool SetZoneDamage(uintptr_t car, int zone, float pct);  // zone 0 = hood (opens > 70 %), 7 = trunk (opens > 90 %)
 // vehicle.ini [damage] bouncehood / bouncetrunk (VehicleModel+0xFCC / +0xFC8): 0 = this car has no opening part
 bool HoodTrunk(uintptr_t car, bool& hood, bool& trunk);
@@ -277,7 +286,7 @@ void YawToRot(float yaw, float r[9]);  // level car facing yaw (rad, atan2(fwd.x
 bool SetCarPose(uintptr_t car, const float pos[3], const float right[3], const float up[3], const float fwd[3], bool stopMotion);
 bool GetAngularVelocity(uintptr_t car, float w[3]);
 bool SetAngularVelocity(uintptr_t car, const float w[3]);
-int PunctureTyres(uintptr_t car, unsigned mask);  // game's own puncture per wheel + tyre sound; returns newly flat wheels
+int PunctureTyres(uintptr_t car, unsigned mask, bool note = true);  // game's own puncture per wheel + tyre sound; returns newly flat wheels
 bool RepairTyres(uintptr_t car);
 unsigned FlatTyres(uintptr_t car);
 
@@ -314,6 +323,9 @@ bool CameraFollow(uintptr_t car);      // re-targets all camera modes of viewpor
 constexpr uintptr_t kCamBuildView = 0x40C750;  // void __thiscall Camera::BuildView(float out[16]) ret 4
 constexpr uintptr_t kCamBuildCall = 0x40D644;  // E8 call kCamBuildView inside 0x40D620
 constexpr int DIR_CTRLS = 0x04, DIR_CTRLCOUNT = 0x08, DIR_CAMSTACK = 0x138, DIR_CAMTOP = 0x164, CTRL_ID = 0x68;
+constexpr int CAM_ACTOR = 6;                 // the camera of the arrest scene (0x411600 pushes it, nothing pops it)
+constexpr uintptr_t kCamPop = 0x40D530;      // int __thiscall CameraDirector::PopController()
+constexpr int DRIVER_MODE = 0x194;           // driver entity: 0 drives, 4 held at a stop, 5 pulls over
 constexpr int CAM_EYE = 0x04, CAM_TARGET = 0x10, CAM_FOV = 0x1C, CAM_NEAR = 0x34, CAM_FAR = 0x38, CAM_UP = 0x3C, CAM_BLOCK = 0x44;
 bool MainCamera(float eye[3], float target[3], float* fov, float up[3] = nullptr, float* nearClip = nullptr, float* farClip = nullptr);
 // eye and fov of a camera director's active controller (what 0x40D5E0 hands the car LOD, 0x432500)
@@ -425,7 +437,7 @@ int RaceLaps();                        // laps of this race (1 on point-to-point
 bool StartPlacement(int slot, Placement& p);  // grid spot of a slot: CarManager+700 / +0x3DC [GameRules slot+0x14]
 // a spot on the AI path behind (or ahead of) an AI-driven car, the way the game places backup cops
 // (AIEntity::FindSpawnPointAlongPath 0x4CD1B0 + GetSpawnTransform 0x4BF9E0). Works for far-away cars too.
-bool PathSpot(uintptr_t refCar, bool behind, float dist, Placement& out);
+bool PathSpot(uintptr_t refCar, bool behind, float dist, Placement& out, uintptr_t* edgeOut = nullptr, int* sampleOut = nullptr);
 // Live ranking (verified): AISystem keeps the ranked racer entities (count +0x148CC, array +0x148D0); every AI
 // update (0x4CA810) sorts them by progress (0x4C7EF0 / 0x4C2B10) and writes the zero-based place to entity+0x240.
 constexpr int AI_RACERCOUNT = 0x148CC, AI_RACERS = 0x148D0, ENT_PLACE = 0x240;

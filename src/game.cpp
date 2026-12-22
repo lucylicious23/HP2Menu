@@ -189,10 +189,17 @@ float ZoneDamagePercent(uintptr_t car, int zone) {
 
 bool SetDamage(uintptr_t car, float pct) { return SetZoneDamage(car, -1, pct); }
 
-bool SetZoneDamage(uintptr_t car, int zone, float pct) {
-    uintptr_t m = Model(car);
-    if (!m) return false;
-    replay::Note(replay::CH_DAMAGE);
+static void WriteHarm(uintptr_t car, float v) {
+    for (int i = 0; i < 5; ++i) util::Write<float>(car + CAR_HARM + i * 4, v);
+}
+
+bool ClearHarm(uintptr_t car) {
+    if (!g_ok || !IsCar(car) || !(util::ReadOr<float>(car + CAR_HARM, 0.0f) > 0.0f)) return false;
+    WriteHarm(car, 0.0f);
+    return true;
+}
+
+static bool ModelDamage(uintptr_t m, int zone, float pct) {
     typedef void(__fastcall * Fn)(uintptr_t self, int unused, int zone, float pct);
     __try {
         ((Fn)kModelSetDamage)(m, 0, zone, pct);
@@ -201,6 +208,20 @@ bool SetZoneDamage(uintptr_t car, int zone, float pct) {
         util::Log("SetDamage: Ausnahme");
         return false;
     }
+}
+
+void SetWreckLook(uintptr_t car, bool on) {
+    if (!g_ok || !IsCar(car)) return;
+    WriteHarm(car, on ? 1.0f : 0.0f);
+    if (uintptr_t m = Model(car)) ModelDamage(m, -1, on ? 100.0f : 0.0f);
+}
+
+bool SetZoneDamage(uintptr_t car, int zone, float pct) {
+    if (zone < 0 && g_ok && IsCar(car)) WriteHarm(car, pct <= 0.0f ? 0.0f : pct >= 100.0f ? 1.0f : pct * 0.01f);
+    uintptr_t m = Model(car);
+    if (!m) return false;
+    replay::Note(replay::CH_DAMAGE);
+    return ModelDamage(m, zone, pct);
 }
 
 bool GetPlacement(uintptr_t car, Placement& p) {
@@ -448,9 +469,9 @@ bool SetAngularVelocity(uintptr_t car, const float w[3]) {
 
 unsigned FlatTyres(uintptr_t car) { return IsCar(car) ? util::ReadOr<uint8_t>(car + CAR_FLATTIRES, 0) & 0x0F : 0; }
 
-int PunctureTyres(uintptr_t car, unsigned mask) {
+int PunctureTyres(uintptr_t car, unsigned mask, bool note) {
     if (!g_ok || !IsCar(car)) return 0;
-    replay::Note(replay::CH_TYRES);
+    if (note) replay::Note(replay::CH_TYRES);
     unsigned before = FlatTyres(car);
     typedef void(__fastcall * PunctureFn)(uintptr_t mask, int unused, int wheel);
     __try {
@@ -1146,7 +1167,6 @@ struct CodePatch {
     bool on;
 };
 CodePatch g_patches[PATCH_COUNT] = {
-    {"Heli ohne Faesser", 0x4B1AE2, {0xE8, 0xD9, 0x1F, 0x00, 0x00}, {0x90, 0x90, 0x90, 0x90, 0x90}, 5, false},  // call HelicopterProjectile path
     {"Nagelbaender wirkungslos", 0x4C14D2, {0xE8, 0xE9, 0x1A, 0x00, 0x00}, {0x31, 0xC0, 0x90, 0x90, 0x90}, 5, false},  // AIPlayer -> CheckSpikestripContact
     {"Cop-Fahrer", 0x42B7D2, {0x6A, 0x00}, {0x6A, 0x01}, 2, false},  // CreateDriver: normal branch pushes driverKind 1
     {"Keine Rundenwertung", 0x4C2CDB, {0x0F, 0x84, 0xCD, 0x01, 0x00, 0x00}, {0xE9, 0xCE, 0x01, 0x00, 0x00, 0x90}, 6, false},  // je 4C2EAE -> jmp
@@ -1498,6 +1518,33 @@ void SetBustLimit(bool unlimited) {
     }
 }
 
+bool ReleaseAfterBust() {
+    uintptr_t me = PlayerRacer(), car = PlayerCar();
+    if (!g_ok || !me || util::Ptr(me + 0x170) != car || util::ReadOr<uint8_t>(kBustCinematic, 1)) return false;
+    bool any = false;
+    int mode = util::ReadOr<int>(me + DRIVER_MODE, 0);
+    replay::Note(replay::CH_STOP);
+    if (mode == 4 || mode == 5) {
+        util::Write<int>(me + 0x174, -1), util::Write<int>(me + 0x178, -1);  // no timed stop either
+        any |= util::Write<int>(me + DRIVER_MODE, 0);
+    }
+    uintptr_t dir = util::Ptr(kCamDirectors);
+    int top = dir ? util::ReadOr<int>(dir + DIR_CAMTOP, 0) : 0;
+    if (top > 1 && top <= 10 && util::ReadOr<int>(dir + DIR_CAMSTACK + top * 4, -1) == CAM_ACTOR) {
+        __try {
+            ((ThisVoidFn)kCamPop)(dir, 0);
+            any = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            util::Log("Nach der Festnahme: Kamera ging nicht zurück (Ausnahme)");
+        }
+    }
+    uintptr_t bars = UiWidget((const char*)kStrLetterbox);
+    uint32_t f = bars ? util::ReadOr<uint32_t>(bars + GW_FLAGS, GW_HIDDEN) : (uint32_t)GW_HIDDEN;
+    if (!(f & GW_HIDDEN)) any |= util::Write<uint32_t>(bars + GW_FLAGS, f | GW_HIDDEN);
+    util::Log("Nach der Festnahme: Fahrer-Modus %d, Kamera %d Ebenen, Balken %s - weiterfahren", mode, top, (f & GW_HIDDEN) ? "aus" : "an");
+    return any;
+}
+
 CopResult StartPursuit(uintptr_t& copCar) {
     copCar = 0;
     uintptr_t me = PlayerRacer();
@@ -1782,7 +1829,7 @@ bool HoodTrunk(uintptr_t car, bool& hood, bool& trunk) {
     return true;
 }
 
-bool PathSpot(uintptr_t refCar, bool behind, float dist, Placement& out) {
+bool PathSpot(uintptr_t refCar, bool behind, float dist, Placement& out, uintptr_t* edgeOut, int* sampleOut) {
     uintptr_t e = refCar ? util::Ptr(refCar + CAR_RACER) : 0;
     if (!g_ok || !e || util::Ptr(e + 0x170) != refCar) return false;
     typedef char(__fastcall * FindFn)(uintptr_t self, int, int behind, float dist, float minPlayerDist, int* edge, int* idx);
@@ -1800,6 +1847,8 @@ bool PathSpot(uintptr_t refCar, bool behind, float dist, Placement& out) {
     if (!ok || !edge) return false;
     memcpy(out.pos, pos, sizeof pos);
     memcpy(out.rot, rot, sizeof rot);
+    if (edgeOut) *edgeOut = (uintptr_t)edge;
+    if (sampleOut) *sampleOut = idx;
     return true;
 }
 

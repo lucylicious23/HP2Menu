@@ -108,14 +108,17 @@ struct IDirect3DDevice8 : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE SetTexture(DWORD stage, IDirect3DTexture8* tex) = 0;                        // 61 (base texture)
     P_(62)
     virtual HRESULT STDMETHODCALLTYPE SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE t, DWORD v) = 0;  // 63
-    P_(64) P_(65) P_(66) P_(67) P_(68) P_(69) P_(70) P_(71)
+    P_(64) P_(65) P_(66) P_(67) P_(68) P_(69) P_(70)
+    virtual HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT minIndex, UINT verts, UINT start, UINT count) = 0;  // 71
     virtual HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT count, const void* data, UINT stride) = 0;  // 72
     P_(73) P_(74) P_(75)
     virtual HRESULT STDMETHODCALLTYPE SetVertexShader(DWORD handle) = 0;                                          // 76
     P_(77) P_(78) P_(79) P_(80) P_(81) P_(82)
     virtual HRESULT STDMETHODCALLTYPE SetStreamSource(UINT stream, IUnknown* vb, UINT stride) = 0;                // 83
     virtual HRESULT STDMETHODCALLTYPE GetStreamSource(UINT stream, IUnknown** vb, UINT* stride) = 0;              // 84 (AddRef)
-    P_(85) P_(86) P_(87)
+    virtual HRESULT STDMETHODCALLTYPE SetIndices(IUnknown* ib, UINT baseVertex) = 0;                              // 85
+    virtual HRESULT STDMETHODCALLTYPE GetIndices(IUnknown** ib, UINT* baseVertex) = 0;                            // 86 (AddRef)
+    P_(87)
     virtual HRESULT STDMETHODCALLTYPE SetPixelShader(DWORD handle) = 0;                                           // 88
     P_(89) P_(90) P_(91) P_(92) P_(93) P_(94) P_(95) P_(96)
 };
@@ -133,6 +136,7 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DTS_VIEW 2
 #define D3DTS_PROJECTION 3
 #define D3DTS_WORLD 256
+#define D3DTS_TEXTURE0 16
 #define D3DFMT_A8R8G8B8 21
 #define D3DFMT_X8R8G8B8 22
 #define D3DFMT_R5G6B5 23
@@ -149,6 +153,17 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DRS_SRCBLEND 19
 #define D3DRS_DESTBLEND 20
 #define D3DRS_CULLMODE 22
+#define D3DRS_ALPHAREF 24
+#define D3DRS_ALPHAFUNC 25
+#define D3DRS_TEXTUREFACTOR 60
+#define D3DRS_FOGCOLOR 34
+#define D3DRS_FOGTABLEMODE 35
+#define D3DRS_FOGDENSITY 38
+#define D3DRS_RANGEFOGENABLE 48
+#define D3DRS_FOGVERTEXMODE 140
+#define D3DFOG_NONE 0
+#define D3DFOG_EXP 1
+#define D3DRS_BLENDOP 171
 #define D3DRS_ZFUNC 23
 #define D3DRS_ALPHABLENDENABLE 27
 #define D3DRS_FOGENABLE 28
@@ -163,7 +178,11 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DSHADE_GOURAUD 2
 #define D3DCULL_NONE 1
 #define D3DCMP_LESSEQUAL 4
+#define D3DCMP_GREATER 5
 #define D3DCMP_ALWAYS 8
+#define D3DBLEND_ONE 2
+#define D3DBLEND_DESTCOLOR 9
+#define D3DBLENDOP_ADD 1
 #define D3DBLEND_SRCALPHA 5
 #define D3DBLEND_INVSRCALPHA 6
 
@@ -184,9 +203,17 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DTOP_DISABLE 1
 #define D3DTOP_SELECTARG1 2
 #define D3DTOP_MODULATE 4
+#define D3DTOP_BLENDCURRENTALPHA 16
 #define D3DTA_DIFFUSE 0
+#define D3DTA_CURRENT 1
+#define D3DTA_TFACTOR 3
+#define D3DTSS_TCI_CAMERASPACEPOSITION 0x20000
 #define D3DTA_TEXTURE 2
 #define D3DTEXF_NONE 0
 #define D3DTEXF_LINEAR 2
+#define D3DTADDRESS_WRAP 1
 #define D3DTADDRESS_CLAMP 3
 #define D3DTTFF_DISABLE 0
+#define D3DTTFF_COUNT2 2
+#define D3DTTFF_COUNT3 3
+#define D3DTTFF_PROJECTED 256

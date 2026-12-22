@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "game.h"
+#include "roadlight.h"
 #include "snowcover.h"
 #include "util.h"
 
@@ -108,6 +109,14 @@ void Prepare(uintptr_t rm, uintptr_t block) {
     ++g_done;
 }
 
+void CollectSafe(uintptr_t rm, uintptr_t block) {
+    __try {
+        roadlight::Collect(rm, block);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        roadlight::Fail();
+    }
+}
+
 void __fastcall DrawHook(uintptr_t rm, void*, uintptr_t block) {
     if (g_busy && !g_failed) {
         __try {
@@ -118,6 +127,7 @@ void __fastcall DrawHook(uintptr_t rm, void*, uintptr_t block) {
         }
     }
     ((ExecFn)kExecutor)(rm, block);
+    if (roadlight::Wanted()) CollectSafe(rm, block);
 }
 
 bool Same(const Look& a, const Look& b, float eps) {

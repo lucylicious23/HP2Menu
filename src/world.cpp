@@ -5,6 +5,7 @@
 #include "autopilot.h"
 #include "replay.h"
 #include "bakedlight.h"
+#include "roadlight.h"
 #include "snowcover.h"
 #include <windows.h>
 #include <algorithm>
@@ -19,6 +20,7 @@ VisCfg vis;
 FxCfg fx;
 TrafficCfg traffic;
 TrackLightCfg trackLight;
+LampCfg lamps;
 DayCfg day;
 StormCfg storm;
 RainCfg rain;
@@ -1572,6 +1574,84 @@ void SnowEmitterLook() {
     if (p) SetSpray(p, kPowder, l);
 }
 
+// ---- lamps on the track (v0.37) ----
+// Which cars throw light right now; asked by roadlight.cpp at the end of the world scene, so the light sits on the car of
+// this very picture. Cars whose model has no headlight points get their light all the same.
+constexpr int CAR_LIGHTBAR = 0x62B;       // Car: the police lights are on (read by VehicleModel::UpdateLightStates, 0x42C040)
+constexpr int MOST_BEAMS = 7, MOST_BARS = 6;
+constexpr float LAMP_NEAR = 170.0f;       // metres from the camera
+constexpr float LAMP[3] = {1.0f, 0.93f, 0.78f};
+float g_dark = 0.0f;                      // 0 day .. 1 night
+
+int RoadLightsNow(roadlight::Light* out, int most) {
+    float view[16];
+    uintptr_t vp = util::ReadOr<uintptr_t>(0x722C08, 0);
+    if (!vp || !util::Read(vp + 0x74, view)) return 0;
+    float eye[3];
+    for (int i = 0; i < 3; ++i) eye[i] = -(view[12] * view[i * 4] + view[13] * view[i * 4 + 1] + view[14] * view[i * 4 + 2]);
+    eye[2] = -eye[2];  // the renderer's z points the other way
+    struct Near { float d; int i; } near_[game::kMaxCars];
+    int n = 0, cars = game::CarCount();
+    for (int i = 0; i < cars && i < game::kMaxCars; ++i) {
+        uintptr_t car = game::CarAt(i);
+        float p[3];
+        if (!car || !game::CarActive(car) || !game::CarPos(car, p)) continue;
+        float x = p[0] - eye[0], y = p[1] - eye[1], z = p[2] - eye[2], d = std::sqrt(x * x + y * y + z * z);
+        if (d < LAMP_NEAR || car == g_player) near_[n++] = {car == g_player ? -1.0f : d, i};
+    }
+    std::sort(near_, near_ + n, [](const Near& a, const Near& b) { return a.d < b.d; });
+    int k = 0, beams = 0, bars = 0;
+    float t = util::ReadOr<int>(game::kSimTick, 0) / 60.0f, power = Clampf(lamps.power, 0.0f, 2.0f) * g_dark;
+    for (int j = 0; j < n && k < most; ++j) {
+        uintptr_t car = game::CarAt(near_[j].i);
+        bool mine = car == g_player, flash = mine && vis.hornFlash && ap::HornHeld();
+        bool lit = vis.headlights == 2 || (vis.headlights == 1 && mine) || flash;
+        bool bar = lamps.cops && (util::ReadOr<uint8_t>(car + CAR_LIGHTBAR, 0) || (vis.coplights == 1 && game::CarIsCop(near_[j].i)) || (vis.coplights == 2 && mine));
+        if (!(lit && beams < MOST_BEAMS) && !(bar && bars < MOST_BARS)) continue;
+        float pos[3], R[3], U[3], F[3];
+        if (!game::CarFrame(car, game::CAMFRAME_RIGID, pos, R, U, F)) continue;
+        game::CarSize size;
+        game::GetCarSize(car, size);
+        float far_ = 1.0f - Clampf((near_[j].d - 0.75f * LAMP_NEAR) / (0.25f * LAMP_NEAR), 0.0f, 1.0f);  // no light pops up at the edge
+        if (lit && beams < MOST_BEAMS && k < most) {
+            ++beams;
+            bool high = flash && vis.headlights;
+            roadlight::Light& l = out[k++];
+            l = {};
+            l.kind = roadlight::BEAM, l.range = Clampf(lamps.reach, 20.0f, 150.0f) * (high ? 1.6f : 1.0f);
+            float ahead = size.wheelBase * 0.5f + 0.70f, up = 0.66f - size.cgHeight, tilt = high ? 0.045f : -0.012f;
+            for (int a = 0; a < 3; ++a) {
+                l.pos[a] = pos[a] + F[a] * ahead + U[a] * up;
+                l.right[a] = R[a], l.fwd[a] = F[a] + U[a] * tilt, l.up[a] = U[a] - F[a] * tilt;
+                l.colour[a] = (std::min)(LAMP[a] * 0.95f * power * (high ? 1.4f : 1.0f), 1.0f) * far_ * (mine ? 1.0f : 0.8f);
+            }
+        }
+        if (bar && bars < MOST_BARS && k < most) {
+            ++bars;
+            float s = std::sin(6.2831853f * (t * 1.7f + 0.37f * near_[j].i)), on = std::sqrt(std::fabs(s)) * power * far_;
+            const float kRed[3] = {0.95f, 0.05f, 0.03f}, kBlue[3] = {0.04f, 0.14f, 1.0f};
+            roadlight::Light& l = out[k++];
+            l = {};
+            l.kind = roadlight::BEACON, l.range = 15.0f;
+            for (int a = 0; a < 3; ++a) {
+                l.pos[a] = pos[a] + R[a] * (s > 0.0f ? 0.35f : -0.35f) + U[a] * 0.9f;
+                l.right[a] = R[a], l.up[a] = U[a], l.fwd[a] = F[a];
+                l.colour[a] = (s > 0.0f ? kRed : kBlue)[a] * on * 0.8f;
+            }
+        }
+    }
+    return k;
+}
+
+int RoadLights(roadlight::Light* out, int most) {
+    __try {
+        return RoadLightsNow(out, most);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        roadlight::Fail();
+        return 0;
+    }
+}
+
 float g_coverClock = -1.0f;
 int g_coverFrames = 0;
 bool g_snowFailed = false;
@@ -1605,6 +1685,9 @@ void SnowFrame(uintptr_t track, bool first) {
         l.tint[i] = t * (1.0f + 0.08f * c), l.sky[i] = (std::min)(1.0f, t * std::sqrt(t));  // the sky loses its light first
     }
     bakedlight::Frame(l, fast);
+    float lum = trackLight.on ? 0.30f * l.tint[0] + 0.59f * l.tint[1] + 0.11f * l.tint[2] : 1.0f;
+    g_dark = Clampf((0.80f - lum) / 0.45f, 0.0f, 1.0f);
+    roadlight::Use(lamps.on && g_dark > 0.02f ? &RoadLights : nullptr);
 }
 
 // ---- wet roads (v0.33) ----
@@ -1658,13 +1741,21 @@ constexpr float GRIP_SNOW = 10.0f, GRIP_MAX = 0.6f;
 // load with speed. So at speed the tyre never reaches the cap, and 8 % less friction was 1-2 % less grip on the road.
 // Instead the cap follows what the tyre can really do at the load it carries right now: right after Car::ApplyDownforce
 // (0x424530, the last thing that changes the loads before the forces are worked out) every wheel's limit becomes
-// share x (peak of its curve x ForceScale x load curve) / load. That holds for cornering, driving and braking alike.
+// share x (peak of its curve x ForceScale x load curve) / load.
 // The share 1 - loss / 0.6 was measured with the game's formulas: 0.15 -> 15 %, 0.3 -> 30 % less side force.
-constexpr uintptr_t kDownforceCall = 0x42665C, kDownforce = 0x424530, kIsAiCar = 0x414160;
+// Lengthwise the tyre has no curve: ABS brakes right up to the cap (0x424950), so the same share cost about 50 % of the
+// braking at 0.3 (test v0.36: "the car just does not stop"). There the cap is the dry one x (1 - loss). The drivetrain
+// (0x4290C0) runs with that one; before the brakes (0x424DB0) the side force of the step is known, and the cap becomes
+// the ellipse between the two: what the tyre already gives sideways is no longer there for braking.
+constexpr uintptr_t kDownforceCall = 0x42665C, kDownforce = 0x424530, kBrakesCall = 0x42667A, kBrakes = 0x424DB0, kIsAiCar = 0x414160;
 constexpr int CAR_WHEELS = 0x79C, WHEEL_SIZE = 0x128;
 constexpr int W_SPEC = 0x04, W_SURF = 0x84, W_LIMIT = 0x88, W_SLIDE = 0x8C, W_LOAD = 0xE8, W_HEALTH = 0x10C;
+constexpr int W_FSIDE = 0xE4;  // side force of this step, known after Car::UpdateTyreForces (0x4279F0)
 constexpr int TS_SCALE = 0x24, TS_CURVE = 0x38, TS_CURVE_N = 26;
-bool g_gripHooked = false, g_gripFailed = false, g_gripLogged = false;
+bool g_gripHooked = false, g_brakesHooked = false, g_gripFailed = false, g_gripLogged = false;
+struct WheelGrip { float side = 0.0f, along = 0.0f, dry = 0.0f, slide = 0.0f, slip = 0.0f; };
+WheelGrip g_wheelGrip[4];      // caps of the car that is being worked out right now
+uintptr_t g_wheelGripCar = 0;  // 0 = dry
 
 void LimitTyres(uintptr_t car, float gk) {
     bool snowy = gk >= GRIP_SNOW;
@@ -1673,9 +1764,10 @@ void LimitTyres(uintptr_t car, float gk) {
     // AI cars plan their corners for a dry road: half the effect, so that they stay on it
     bool ai = (((unsigned(__thiscall*)(uintptr_t))kIsAiCar)(car) & 0xFF) != 0;
     if (ai) loss *= 0.5f;
-    float logLimit = 0.0f, logLoad = 0.0f;
+    float logLoad = 0.0f;
     for (int i = 0; i < 4; ++i) {
         uintptr_t w = car + CAR_WHEELS + i * WHEEL_SIZE;
+        g_wheelGrip[i] = {};
         int surf = *(int*)(w + W_SURF);
         float load = *(float*)(w + W_LOAD);
         uintptr_t spec = *(uintptr_t*)(w + W_SPEC);
@@ -1689,21 +1781,47 @@ void LimitTyres(uintptr_t car, float gk) {
         float share = (std::max)(1.0f - l / GRIP_MAX, 0.1f);
         float ease = (std::min)(l * 10.0f, 1.0f);           // the finer parts fade in with the first 10 %
         if (i < 2) share *= 1.0f - 0.08f * ease;            // the front gives way first, like on the dry road
-        float limit = share * peak * *(float*)(spec + TS_SCALE) * byLoad * *(float*)(w + W_HEALTH) / load;
-        if (!(limit > 0.0f && limit < *(float*)(w + W_LIMIT))) continue;
-        if (!i) logLimit = *(float*)(w + W_LIMIT), logLoad = load;
+        float dry = *(float*)(w + W_LIMIT);
+        float side = (std::min)(share * peak * *(float*)(spec + TS_SCALE) * byLoad * *(float*)(w + W_HEALTH) / load, dry);
+        float along = dry * (1.0f - l);
+        if (!(side > 0.0f && along > 0.0f)) continue;
+        WheelGrip& g = g_wheelGrip[i];
+        g.side = side, g.along = along, g.dry = dry, g.slide = *(float*)(w + W_SLIDE), g.slip = 0.95f - (snowy ? 0.05f : 0.03f) * ease;
+        if (!i) logLoad = load;
+        float limit = g_brakesHooked ? along : side;
         *(float*)(w + W_LIMIT) = limit;
-        *(float*)(w + W_SLIDE) = (std::min)(*(float*)(w + W_SLIDE), limit * (0.95f - (snowy ? 0.05f : 0.03f) * ease));
+        *(float*)(w + W_SLIDE) = (std::min)(g.slide, limit * g.slip);
+        g_wheelGripCar = car;
     }
-    if (!ai && logLimit > 0.0f && !g_gripLogged) {
+    if (!ai && logLoad > 0.0f && !g_gripLogged) {
         g_gripLogged = true;
-        util::Log("Haftung: %s, %.0f %% weniger - Reifen vorn links bei %.0f N Last: Grenze %.2f statt %.2f", snowy ? "Schnee" : "Regen", loss * 100.0f, logLoad,
-                  *(float*)(car + CAR_WHEELS + W_LIMIT), logLimit);
+        util::Log("Haftung: %s, %.0f %% weniger - Reifen vorn links bei %.0f N Last: Grenze quer %.2f, längs %.2f statt %.2f", snowy ? "Schnee" : "Regen",
+                  loss * 100.0f, logLoad, g_wheelGrip[0].side, g_wheelGrip[0].along, g_wheelGrip[0].dry);
+    }
+}
+
+// what is left for braking next to the side force F: along x sqrt(1 - (F / side)^2)
+void LimitForBraking(uintptr_t car) {
+    for (int i = 0; i < 4; ++i) {
+        const WheelGrip& g = g_wheelGrip[i];
+        if (!(g.dry > 0.0f)) continue;
+        uintptr_t w = car + CAR_WHEELS + i * WHEEL_SIZE;
+        float load = *(float*)(w + W_LOAD), limit = g.side;
+        if (!(load > 1.0f)) continue;
+        float f = std::fabs(*(float*)(w + W_FSIDE)) / load;
+        if (f < g.side) {
+            float used = f / g.side;
+            limit = std::sqrt(f * f + g.along * g.along * (1.0f - used * used));
+        }
+        limit = (std::min)(limit, g.dry);
+        *(float*)(w + W_LIMIT) = limit;
+        *(float*)(w + W_SLIDE) = (std::min)(g.slide, limit * g.slip);
     }
 }
 
 void __cdecl DownforceHook(uintptr_t car) {  // simulation thread, every car in every step
     ((void(__cdecl*)(uintptr_t))kDownforce)(car);
+    g_wheelGripCar = 0;
     float gk = g_gripNow;
     if (!(gk > 0.0f) || g_gripFailed) return;
     __try {
@@ -1712,6 +1830,18 @@ void __cdecl DownforceHook(uintptr_t car) {  // simulation thread, every car in 
         g_gripFailed = true;
         util::Log("Haftung: abgebrochen (Ausnahme)");
     }
+}
+
+void __cdecl BrakesHook(uintptr_t car) {  // simulation thread, same step, after the side forces
+    if (g_wheelGripCar == car && car && !g_gripFailed) {
+        __try {
+            LimitForBraking(car);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_gripFailed = true;
+            util::Log("Haftung: abgebrochen (Ausnahme, Bremsen)");
+        }
+    }
+    ((void(__cdecl*)(uintptr_t))kBrakes)(car);
 }
 
 void WriteGrip(float gk) {
@@ -1917,7 +2047,12 @@ void __cdecl PlayerSoundsHook() {
 
 }  // namespace
 
-void DeviceReset() { bakedlight::Renew(); }
+bool TrackIsDark() { return g_dark > 0.02f; }
+
+void DeviceReset() {
+    bakedlight::Renew();
+    roadlight::OnLostDevice();
+}
 
 void Lightning() { g_flashAt = util::Seconds(); }
 
@@ -1965,6 +2100,7 @@ bool Install() {
     if (PatchCall(kPlayerSoundsCall, kPlayerSounds, (void*)&PlayerSoundsHook, "Regenrauschen")) g_installed |= 256, g_noiseHooked = true;
     if (!bakedlight::Install()) util::Log("Streckenlicht: nicht installiert");
     g_gripHooked = PatchCall(kDownforceCall, kDownforce, (void*)&DownforceHook, "Haftung bei Nässe und Schnee");
+    g_brakesHooked = g_gripHooked && PatchCall(kBrakesCall, kBrakes, (void*)&BrakesHook, "Bremsen bei Nässe und Schnee");
     util::Log("Welt: Hooks installiert (Nebel %d, Scheinwerfer %d, Blaulicht %d, Sichtbarkeit %d, Licht %d, Auto-LOD %d, Sonne %d)", g_installed & 1,
               (g_installed >> 1) & 1, (g_installed >> 2) & 1, (g_installed >> 3) & 1, (g_installed >> 4) & 1, (g_installed >> 6) & 1,
               (g_installed >> 7) & 1);
@@ -2001,6 +2137,7 @@ void OnFrame() {
             ApplyWorldParticles(L, true);
             snowcover::Forget();        // the textures go with the track
             bakedlight::Frame({}, true);  // the front end is drawn as it is
+            roadlight::Use(nullptr), g_dark = 0.0f;
             g_snowCover = 0.0f;
             g_triedN = 0, g_glowN = 0;  // the car models are rebuilt for the next race
             g_wasInRace = false;

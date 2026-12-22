@@ -1,6 +1,6 @@
 # HP2Menu features
 
-Status of each area as of version 0.36:
+Status of each area as of version 0.37:
 
 - **Tested**: tried in the running game and works.
 - **Partly tested**: works in testing, with the open points listed.
@@ -32,7 +32,7 @@ HP2Menu builds on the game's own systems. Effects, sounds, cars and camera place
 | Feature | Status |
 |---|---|
 | Boost in the driving direction, jump | Tested |
-| Repair, indestructible, wreck, through the game's damage function | Tested |
+| Repair, indestructible, wreck, through the game's damage function. The first two also stop the engine smoke. | Tested. Stopping the smoke is new in 0.37 and untested. |
 | Back onto the road, instant stop, launch | Tested |
 | Stunts: flip upright, turn around, pirouette | Tested |
 | Stunts: drive on two wheels | Partly tested. The car tips onto two wheels but is hard to drive. |
@@ -136,10 +136,13 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Feature | Status |
 |---|---|
 | Arrests: normal, bar fills without an arrest, or impossible | Tested |
-| Spike strips and helicopter barrels off | Partly tested |
+| Spike strips off, helicopter drops nothing | Partly tested |
+| Helicopter drops spike strips in front of your car, with its barrels or instead of them, as in the PlayStation 2 version. The strip appears on the road at once and does not fall. | Untested |
+| Spike strips without a roadblock, behind you or ahead of you. Opponents, cops and you get flat tyres from them. The game has two strips per race and shares them with the roadblocks. | Untested |
+| Cops can be wrecked, as in the PlayStation 2 version: hard hits against cars and walls add up until a police car stops with a smoking engine. The pursuit ends when the last one is out. Three levels of toughness, with fitting lines from the game's radio recordings. Off by default. | Untested |
 | Start a pursuit, call backup, roadblock or helicopter | Tested |
 | Helicopter without a pursuit and without police in the race, for example in Free Run. It stays until you send it away. Only on tracks that have one. | Tested. It follows you in reverse too. While your car stands still it can drop its barrels on the same spot again and again. |
-| Police in Free Run and in single races without police: from the next race start, the game prepares its normal police of six patrol cars and two roadblock cars. At most five opponents then take part, as in every race with police. | Tested. Known issue in 0.36: after an arrest in Free Run the car is stuck behind the cinema bars; restart the race. |
+| Police in Free Run and in single races without police: from the next race start, the game prepares its normal police of six patrol cars and two roadblock cars. At most five opponents then take part, as in every race with police. | Tested. In 0.36 an arrest in Free Run left the car stuck behind the cinema bars; the fix in 0.37 is untested. |
 | Large police force: 12 police cars instead of 8 at most, 8 on patrol and 4 for roadblocks, in Free Run and single races. The menu enlarges the game's pool of car models from 16 to 24 for this. Off by default. | Untested |
 | Everything at maximum: all cops, roadblocks and the helicopter at once | Tested |
 | Freeze cops, endless pursuit, fixed pursuit level, cops always win, escape or get arrested instantly | Tested |
@@ -176,6 +179,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Car detail level at distance (2x, 4x or always full) | Tested |
 | The game's 19 particle effects (sparks, fire, explosion, smoke bomb, glass) on any car, once or continuous | Tested |
 | Headlights (switched off in the PC version) for your car or all cars, also for eight models that have headlight bones but do not use them; flash on horn | Tested |
+| Headlights light up the track in the dark, with an adjustable range and brightness. Light bars of police cars colour their surroundings. The menu draws the lit parts of the track a second time with their own textures. No shadows, and cars are not lit. | Untested |
 | Police lights without siren | Tested |
 | Gravity 0.1x to 3x | Tested |
 | Gravity direction: sideways, forward, backward, up, weightless or tilted | Tested |
@@ -196,11 +200,11 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Rain from the game's own particle engine: drops in a box around the active camera, streaks that follow the camera motion, no rain in tunnels | Tested |
 | Drops on the lens, using the game's own screen-splatter effect, which no effect in the shipped data uses | Tested |
 | Wet road: tyre spray borrowed from the game's own unused "wet asphalt" surface, for all cars | Tested |
-| Wet road: less grip. The setting is the real loss of tyre force at every speed, 15 % by default and 1.4 times as much in a storm. Half of it for AI cars and off the road. | Partly tested. Clearly noticeable now; braking still loses more than the setting says. |
+| Wet road: less grip. The setting is the real loss of tyre force at every speed, 15 % by default and 1.4 times as much in a storm. Half of it for AI cars and off the road. | Partly tested. Clearly noticeable. Braking lost more than the setting says in 0.36; the fix in 0.37 is untested. |
 | Rain noise from the track's own water sounds (dam, waterfall, river, waves) | Untested |
 | Snowfall from the game's particle engine around the active camera, with wind; together with the thunderstorm it becomes a blizzard | Tested |
 | Snow that settles: the track's own ground, road, rock and tree textures turn white step by step, and thaw again. The game has no snow textures, so the menu recolours the loaded ones in memory. | Tested |
-| Slippery snow: less grip at every speed, 20 % by default, half of it for AI cars; adjustable | Tested. 30 % was too much in the test, so the default is 20 % now. Braking still loses more than the setting says. |
+| Slippery snow: less grip at every speed, 20 % by default, half of it for AI cars; adjustable | Tested. 30 % was too much in the test, so the default is 20 %. Braking lost more than the setting says in 0.36; the fix in 0.37 is untested. |
 | Snow spray behind the wheels with `emitter_snow`, a finished particle effect in the game's files that the game never loads | Tested |
 | Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks do not run out in busy races (up to 1,500 drops) | Tested |
 | Wet grip stays the same in replays | Partly tested. The replay applies the grip of the recording, but a replay with rain still stopped early; the cause is open. |
