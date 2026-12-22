@@ -1,0 +1,52 @@
+# Pushing a version tag (v0.35) builds the plugin from exactly that commit and publishes the release with the ZIP.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022  # Visual Studio 2022, like the builds that are tested in the game
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and pack
+        shell: cmd
+        run: call .\release.bat %TAG:~1%
+
+      - name: Check the package
+        shell: pwsh
+        run: |
+          $version = $env:TAG.Substring(1)
+          Expand-Archive "release/HP2Menu-$version.zip" check
+          foreach ($file in 'scripts/HP2Menu.asi', 'scripts/HP2Menu.ini', 'HP2Menu - Read me.txt', 'HP2Menu - License.txt') {
+            if (-not (Test-Path "check/$file")) { throw "The package does not contain $file" }
+          }
+          $asi = [IO.File]::ReadAllBytes((Resolve-Path 'check/scripts/HP2Menu.asi'))
+          $pe = [BitConverter]::ToInt32($asi, 0x3C)
+          if ([BitConverter]::ToUInt16($asi, $pe + 4) -ne 0x14C) { throw 'HP2Menu.asi is not a 32-bit plugin' }
+
+      - name: Write the release notes
+        shell: pwsh
+        run: |
+          $version = $env:TAG.Substring(1)
+          $log = (Get-Content CHANGELOG.md -Raw) -replace "`r", ''
+          $part = [regex]::Match($log, "(?ms)^## $([regex]::Escape($version))\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $part.Success) { throw "CHANGELOG.md has no section for $version" }
+          $hash = (Get-FileHash "release/HP2Menu-$version.zip" -Algorithm SHA256).Hash
+          $notes = (Get-Content .github/release-notes.md -Raw).Replace('{CHANGES}', $part.Groups[1].Value.Trim()).Replace('{VERSION}', $version).Replace('{SHA256}', $hash)
+          Set-Content notes.md $notes -Encoding utf8
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $version = $env:TAG.Substring(1)
+          gh release create $env:TAG "release/HP2Menu-$version.zip" --verify-tag --title "HP2Menu $version" --notes-file notes.md

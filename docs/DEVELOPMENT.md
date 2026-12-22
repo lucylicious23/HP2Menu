@@ -10,6 +10,15 @@ Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `s
 
 `release.bat 0.35` builds the plugin and packs `release\HP2Menu-0.35.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
 
+### Publishing a release
+
+Pushing a tag such as `v0.35` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if the menu footer shows another one.
+
+```
+git tag v0.35
+git push origin v0.35
+```
+
 ### Checking the menu pages without the game
 
 `tools\menu_preview\build.bat` builds `build\menu_preview.exe`. It loads the game's executable as data only, walks through all menu pages, switches everything on, tries the values of every list and saves each page as a picture. It also lists every text that does not fit its row.

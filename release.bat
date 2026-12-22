@@ -25,7 +25,8 @@ copy /y dist\HP2Menu.ini "%STAGE%\scripts\" >nul || exit /b 1
 copy /y dist\README.txt "%STAGE%\HP2Menu - Read me.txt" >nul || exit /b 1
 copy /y LICENSE "%STAGE%\HP2Menu - License.txt" >nul || exit /b 1
 
-tar -a -c -f "%ZIP%" -C "%STAGE%" scripts "HP2Menu - Read me.txt" "HP2Menu - License.txt" || exit /b 1
+rem Windows' own tar writes ZIP files; the one of Git (in front in its shell) only pretends to
+"%SystemRoot%\System32\tar.exe" -a -c -f "%ZIP%" -C "%STAGE%" scripts "HP2Menu - Read me.txt" "HP2Menu - License.txt" || exit /b 1
 echo Created %ZIP%
 powershell -NoProfile -Command "'SHA-256: ' + (Get-FileHash '%ZIP%' -Algorithm SHA256).Hash"
 exit /b 0
