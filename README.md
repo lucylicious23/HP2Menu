@@ -32,11 +32,11 @@ HP2Menu makes extensive use of the game's original engine and assets without mod
 
 ## Contents
 
-- [What's new in 0.39](#whats-new-in-039)
-- [Dynamic lighting](#dynamic-lighting)
-- [Day, night and weather](#day-night-and-weather)
-- [More highlights](#more-highlights)
-- [Gallery](#gallery)
+- [What's new in 0.39](#-whats-new-in-039)
+- [Dynamic lighting](#-dynamic-lighting)
+- [Day, night and weather](#-day-night-and-weather)
+- [More highlights](#-more-highlights)
+- [Gallery](#-gallery)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Controls](#controls)
@@ -47,9 +47,9 @@ HP2Menu makes extensive use of the game's original engine and assets without mod
 - [Credits](#credits)
 - [License](#license)
 
-## What's new in 0.39
+## <img src="docs/icons/new.svg" width="26" height="26" alt=""> What's new in 0.39
 
-- **Dynamic lighting.** Headlights and police light bars light up the track at night. [See below](#dynamic-lighting).
+- **Dynamic lighting.** Headlights and police light bars light up the track at night. [See below](#-dynamic-lighting).
 - **Working lamps on every car.** All 41 models have headlights and tail lights, traffic and police included. Traffic also brakes with brake lights.
 - **Police cars can be wrecked**, as in the PlayStation 2 version. When the last one is out, the pursuit is over. Off by default.
 - **Spike strips** wherever you want them, for you and for the police. The helicopter can drop them too.
@@ -57,7 +57,7 @@ HP2Menu makes extensive use of the game's original engine and assets without mod
 
 The full list is in the [changelog](CHANGELOG.md).
 
-## Dynamic lighting
+## <img src="docs/icons/light.svg" width="26" height="26" alt=""> Dynamic lighting
 
 ![A police car and a BMW side by side on a snowy bridge, the light bar turns the snow blue](docs/images/light-bridge.jpg)
 
@@ -84,7 +84,7 @@ In the original game no car ever lights up the road. The PC version even keeps t
 
 **Try it.** Press F8 and pick *Weather & Time of Day > Mood > Night*. The headlights come on by themselves. The settings are under *Vehicle*, in the section *Lights*.
 
-## Day, night and weather
+## <img src="docs/icons/weather.svg" width="26" height="26" alt=""> Day, night and weather
 
 In the original every track always looks the way it was painted. HP2Menu recolours that painted light in memory, so the whole track follows the time of day and the weather, not only the sky and the cars. Each row below shows the same moment twice.
 
@@ -115,7 +115,7 @@ In the original every track always looks the way it was painted. HP2Menu recolou
 
 More pictures of every kind of weather are in the [gallery](docs/GALLERY.md).
 
-## More highlights
+## <img src="docs/icons/star.svg" width="26" height="26" alt=""> More highlights
 
 ![The HP2Menu main menu over a race at sunset](docs/images/menu.jpg)
 
@@ -164,7 +164,7 @@ More pictures of every kind of weather are in the [gallery](docs/GALLERY.md).
 
 - Full Xbox controller support through XInput for driving, for the game's own menus and for the mod menu. Out of the box, the PC version hardly works with modern controllers.
 
-## Gallery
+## <img src="docs/icons/gallery.svg" width="26" height="26" alt=""> Gallery
 
 All pictures were taken in the game with HP2Menu (F12). The game itself runs in German here, so a few labels of the original HUD are German.
 

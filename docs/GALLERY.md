@@ -2,15 +2,15 @@
 
 All pictures were taken in the game with HP2Menu (F12), most of them with the cinema camera or the photo mode. The game itself runs in German here, so a few labels of the original HUD are German. Pictures are from versions 0.33 to 0.39, so older ones may look a little different today.
 
-- [Night and dynamic lighting](#night-and-dynamic-lighting)
-- [Day and night, side by side](#day-and-night-side-by-side)
-- [Snow](#snow)
-- [Rain and thunderstorms](#rain-and-thunderstorms)
-- [Sunset and haze](#sunset-and-haze)
-- [Daylight](#daylight)
-- [The menu and its tools](#the-menu-and-its-tools)
+- [Night and dynamic lighting](#-night-and-dynamic-lighting)
+- [Day and night, side by side](#-day-and-night-side-by-side)
+- [Snow](#-snow)
+- [Rain and thunderstorms](#-rain-and-thunderstorms)
+- [Sunset and haze](#-sunset-and-haze)
+- [Daylight](#-daylight)
+- [The menu and its tools](#-the-menu-and-its-tools)
 
-## Night and dynamic lighting
+## <img src="icons/light.svg" width="26" height="26" alt=""> Night and dynamic lighting
 
 The light on the road comes from the headlights and the police light bars.
 
@@ -39,7 +39,7 @@ The light on the road comes from the headlights and the police light bars.
   <img src="images/night-autumn.jpg" width="49%" alt="Driving through an autumn forest at night">
 </p>
 
-## Day and night, side by side
+## <img src="icons/daynight.svg" width="26" height="26" alt=""> Day and night, side by side
 
 The same moment twice, with only the time of day changed.
 
@@ -58,7 +58,7 @@ The same moment twice, with only the time of day changed.
   <img src="images/snow-night.jpg" width="49%" alt="The same road at night">
 </p>
 
-## Snow
+## <img src="icons/snow.svg" width="26" height="26" alt=""> Snow
 
 The game has no winter. The snow falls from its own particle engine, and its own textures turn white in memory.
 
@@ -76,7 +76,7 @@ The game has no winter. The snow falls from its own particle engine, and its own
   <img src="images/snow-tunnel.jpg" width="49%" alt="Headlights in a gallery on a snowy road">
 </p>
 
-## Rain and thunderstorms
+## <img src="icons/storm.svg" width="26" height="26" alt=""> Rain and thunderstorms
 
 Rain, spray and the drops on the lens come from effects in the game, some of them never used by it.
 
@@ -109,7 +109,7 @@ Rain, spray and the drops on the lens come from effects in the game, some of the
   <img src="images/storm-road.jpg" width="49%" alt="Heavy rain at 167 km/h with a police car ahead">
 </p>
 
-## Sunset and haze
+## <img src="icons/sunset.svg" width="26" height="26" alt=""> Sunset and haze
 
 <p>
   <img src="images/sunset-cop.jpg" width="49%" alt="A police Porsche close to the camera, the skyline behind it">
@@ -131,7 +131,7 @@ Rain, spray and the drops on the lens come from effects in the game, some of the
   <img src="images/sunset.jpg" width="49%" alt="A street with low sun and long shadows">
 </p>
 
-## Daylight
+## <img src="icons/sun.svg" width="26" height="26" alt=""> Daylight
 
 <p>
   <img src="images/day-corvette.jpg" width="49%" alt="A yellow Corvette on a clear day">
@@ -143,7 +143,7 @@ Rain, spray and the drops on the lens come from effects in the game, some of the
   <img src="images/g-overpass.jpg" width="49%" alt="A free camera view over an overpass in the forest">
 </p>
 
-## The menu and its tools
+## <img src="icons/menu.svg" width="26" height="26" alt=""> The menu and its tools
 
 <p>
   <img src="images/menu.jpg" width="49%" alt="The main menu">
