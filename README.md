@@ -2,7 +2,9 @@
   <img src="docs/images/logo.png" alt="HP2Menu, the Hot Pursuit 2 mod menu" width="760">
 </p>
 
-<h3 align="center">An in-game mod menu for <i>Need for Speed: Hot Pursuit 2</i> on PC</h3>
+<h3 align="center"><i>Need for Speed: Hot Pursuit 2</i> on PC, expanded and enhanced</h3>
+
+<p align="center">Dynamic lighting, day and night, storms and snow, police you can wreck, a cinema camera and a physics editor.<br>All of it live in the game, from one menu.</p>
 
 <p align="center">
   <a href="https://github.com/lucylicious23/HP2Menu/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2f81f7?style=for-the-badge" alt="Download the latest release"></a>
@@ -19,16 +21,21 @@
   <a href="https://github.com/lucylicious23/hp2-research"><b>Research</b></a>
 </p>
 
-![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/hero.jpg)
+![A police light bar colours the bridge red and blue at night, with a roadblock and a spike strip ahead](docs/images/hero.jpg)
 
-With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera that also films replays, a full physics editor, night, thunderstorms, rain and snow, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
+HP2Menu started as a mod menu and has grown well beyond one. It still opens with **F8** in the middle of a race and offers more than a hundred features. By now it also gives the game things it never had: headlights that light up the road, a sun that rises and sets, thunderstorms, snow that settles, and police cars that can be wrecked.
+
+HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk. With an ASI loader installed, you only drop `HP2Menu.asi` into the `scripts` folder.
 
 > [!NOTE]
 > Unofficial fan project. Not affiliated with or endorsed by Electronic Arts. *Need for Speed* and *Hot Pursuit 2* are trademarks of Electronic Arts Inc. This repository contains no game files. You need your own copy of the game.
 
 ## Contents
 
-- [Highlights](#highlights)
+- [What's new in 0.39](#whats-new-in-039)
+- [Dynamic lighting](#dynamic-lighting)
+- [Day, night and weather](#day-night-and-weather)
+- [More highlights](#more-highlights)
 - [Gallery](#gallery)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -40,7 +47,75 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 - [Credits](#credits)
 - [License](#license)
 
-## Highlights
+## What's new in 0.39
+
+- **Dynamic lighting.** Headlights and police light bars light up the track at night. [See below](#dynamic-lighting).
+- **Working lamps on every car.** All 41 models have headlights and tail lights, traffic and police included. Traffic also brakes with brake lights.
+- **Police cars can be wrecked**, as in the PlayStation 2 version. When the last one is out, the pursuit is over. Off by default.
+- **Spike strips** wherever you want them, for you and for the police. The helicopter can drop them too.
+- **Fixes** for arrests in Free Run, for engine smoke after a repair, and for braking on snow and wet roads.
+
+The full list is in the [changelog](CHANGELOG.md).
+
+## Dynamic lighting
+
+![A police car and a BMW side by side on a snowy bridge, the light bar turns the snow blue](docs/images/light-bridge.jpg)
+
+In the original game no car ever lights up the road. The PC version even keeps the headlights switched off. HP2Menu adds the missing light:
+
+- **Headlights** light up the road, walls, trees and the ground beside the track, for your car, opponents, police and traffic.
+- **Police light bars** throw red and blue on everything around them.
+- **The horn** flashes the high beam, which reaches further.
+- The darker the scene, the stronger the light. Brightness and range are adjustable.
+
+<p>
+  <img src="docs/images/light-valley.jpg" width="49%" alt="Headlights cut a bright cone into a dark valley road between autumn trees">
+  <img src="docs/images/light-rain.jpg" width="49%" alt="A police car turns the wet road red while it chases a car in the rain">
+</p>
+
+<p>
+  <img src="docs/images/light-curve.jpg" width="49%" alt="A pursuit in a dark curve, the headlights show the way">
+  <img src="docs/images/light-leaves.jpg" width="49%" alt="Off the road, headlights sweep over fallen leaves">
+</p>
+
+**How it works.** The light in the tracks is baked in: sun and shade are painted into the colours of the road and the scenery. The engine has no lights that could shine on them. HP2Menu waits until the game has drawn a part of the track, then draws the same part again with its own textures, only where a lamp reaches it. There are no new textures and no replaced files.
+
+**Limits.** The light casts no shadows, and it does not shine on other cars. It comes from the seven nearest cars with headlights and the six nearest light bars.
+
+**Try it.** Press F8 and pick *Weather & Time of Day > Mood > Night*. The headlights come on by themselves. The settings are under *Vehicle*, in the section *Lights*.
+
+## Day, night and weather
+
+In the original every track always looks the way it was painted. HP2Menu recolours that painted light in memory, so the whole track follows the time of day and the weather, not only the sky and the cars. Each row below shows the same moment twice.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/roadblock-sunset.jpg" alt="A roadblock on the bridge at sunset"><br><b>Sunset</b></td>
+    <td width="50%" align="center"><img src="docs/images/roadblock-night.jpg" alt="The same roadblock at night, lit by headlights"><br><b>Night</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/snow-day.jpg" alt="A car on a snowed-in road between palm trees"><br><b>Snow by day</b></td>
+    <td width="50%" align="center"><img src="docs/images/snow-night.jpg" alt="The same road at night, the headlights shine on the snow"><br><b>Snow at night</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/storm-dark.jpg" alt="A McLaren F1 flees from the police in a dark storm"><br><b>Thunderstorm</b></td>
+    <td width="50%" align="center"><img src="docs/images/g-palms.jpg" alt="The same moment lit up by lightning"><br><b>During a flash of lightning</b></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/mood-sunset.jpg" alt="A Ferrari and a police Porsche at sunset"><br><b>Sunset mood</b></td>
+    <td width="50%" align="center"><img src="docs/images/mood-haze.jpg" alt="The same scene in haze"><br><b>Haze mood</b></td>
+  </tr>
+</table>
+
+- **Day and night cycle.** One day lasts from 1 to 120 minutes. The sun and moon move, car shadows turn with them, and the track turns warm in the evening and dark blue at night.
+- **Thunderstorms and rain.** Lightning, streaks that follow the camera, drops on the lens, and spray behind the wheels. Tunnels stay dry.
+- **Snow** that falls, settles on roads, roofs and trees, and thaws again. The wheels use a snow effect that the developers finished but never switched on.
+- **Grip.** Wet and snowy roads are slippery for you and, less so, for the AI. You choose how much.
+- **Moods** such as haze, sunset, overcast, thick fog and night with one click.
+
+More pictures of every kind of weather are in the [gallery](docs/GALLERY.md).
+
+## More highlights
 
 ![The HP2Menu main menu over a race at sunset](docs/images/menu.jpg)
 
@@ -53,20 +128,6 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 - Better replays. The PC version offers a replay only in the end-of-race menu, and shows it with its ordinary cameras. HP2Menu adds the cinema camera and the free camera, starts a replay in the middle of a race, brings back the hidden "Quit To Replay" button in the pause menu, and can run a replay automatically after each race, as on the PlayStation 2.
 - Car cameras, camera paths from keyframes, and spectating any car on the track.
 
-### <img src="docs/icons/weather.svg" width="24" height="24" alt=""> Weather and time of day
-
-<p>
-  <img src="docs/images/storm.jpg" width="49%" alt="A lightning flash over a pursuit on the bridge in the rain">
-  <img src="docs/images/sunset.jpg" width="49%" alt="A street at sunset with low sun and long shadows">
-</p>
-
-- A day that passes in game time, from night through sunrise and noon to sunset. The sun and moon move, car shadows turn with them, and the light painted into the tracks follows.
-- Thunderstorms with lightning, and rain with streaks and drops on the lens.
-- Wet roads with tyre spray and less grip.
-- Headlights light up the track in the dark, and police light bars throw red and blue on the road.
-- Snow that falls, settles on the track and makes it slippery. The wheels use a snow effect that the developers finished but never switched on.
-- Moods such as haze, sunset, thick fog and night. Every car has working headlights and tail lights, traffic and police too. The PC version keeps the headlights off.
-
 ### <img src="docs/icons/tuning.svg" width="24" height="24" alt=""> Physics and tuning
 
 ![The physics and tuning page with the telemetry panel](docs/images/tuning.jpg)
@@ -77,13 +138,19 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 ### <img src="docs/icons/police.svg" width="24" height="24" alt=""> Police, AI and chaos
 
-![3D overlays: the AI driving paths, road edges and boxes around the cars](docs/images/overlays.jpg)
+![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/storm-pursuit.jpg)
 
 - Start pursuits, call backup, roadblocks and the helicopter. Choose how arrests work. Bring the police into Free Run, where the game has none, with up to 12 cars.
-- Wreck police cars until the pursuit is over, as in the PlayStation 2 version, and drop spike strips on the road. The helicopter can drop them too.
+- Wreck police cars until the pursuit is over, as in the PlayStation 2 version. The harder the crash, the bigger the damage, and roadblocks are no exception.
+- Drop spike strips on the road, behind you or ahead of you. The helicopter can drop them too.
 - Control opponents, police and traffic as groups or car by car, and line them up in formations.
 - Chaos mode, gravity in any direction, slow motion and bullet time.
 - 3D overlays show the AI's driving paths and the police arrest and threat radii.
+
+<p>
+  <img src="docs/images/night-spikes.jpg" width="49%" alt="A pursuit at night heads for a spike strip beside a police car">
+  <img src="docs/images/overlays.jpg" width="49%" alt="3D overlays: the AI driving paths, road edges and boxes around the cars">
+</p>
 
 ### <img src="docs/icons/cut.svg" width="24" height="24" alt=""> Hidden and cut content
 
@@ -102,29 +169,26 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 All pictures were taken in the game with HP2Menu (F12). The game itself runs in German here, so a few labels of the original HUD are German.
 
 <p>
-  <img src="docs/images/g-palms.jpg" width="49%" alt="A McLaren F1 with police behind it in a rainstorm">
-  <img src="docs/images/g-waterfall.jpg" width="49%" alt="A pursuit past a waterfall in the rain">
+  <img src="docs/images/snow-cop.jpg" width="49%" alt="A police car leans into a curve in the snow at night">
+  <img src="docs/images/storm-spray.jpg" width="49%" alt="Spray and drops on the lens, a police car behind a BMW in the rain">
 </p>
 
 <p>
-  <img src="docs/images/g-helicopter.jpg" width="49%" alt="The police helicopter over a crash on a mountain road">
+  <img src="docs/images/snow-cables.jpg" width="49%" alt="A pursuit on the bridge in the snow, seen between the cables">
+  <img src="docs/images/sunset-patrol.jpg" width="49%" alt="Three police cars on the overpass at sunset">
+</p>
+
+<p>
   <img src="docs/images/g-rollover.jpg" width="49%" alt="A patrol car rolls over a McLaren during a pursuit">
+  <img src="docs/images/g-helicopter.jpg" width="49%" alt="The police helicopter over a crash on a mountain road">
 </p>
 
 <p>
   <img src="docs/images/g-falls-chase.jpg" width="49%" alt="Police cars chase a McLaren past two waterfalls">
-  <img src="docs/images/g-viper.jpg" width="49%" alt="A green Dodge Viper at sunset by the sea">
+  <img src="docs/images/day-corvette.jpg" width="49%" alt="A yellow Corvette on a clear day">
 </p>
 
-<p>
-  <img src="docs/images/g-headlights.jpg" width="49%" alt="Headlight glows at dusk">
-  <img src="docs/images/g-gravity.jpg" width="49%" alt="Cars thrown through the air by sideways gravity">
-</p>
-
-<p>
-  <img src="docs/images/g-telemetry.jpg" width="49%" alt="The telemetry panel and pursuit info while racing">
-  <img src="docs/images/g-overpass.jpg" width="49%" alt="A free camera view over an overpass in the forest">
-</p>
+**[See the full gallery](docs/GALLERY.md)**, sorted by night, snow, rain, sunset and daylight.
 
 ## Requirements
 

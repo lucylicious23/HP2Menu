@@ -1,3 +1,5 @@
+![HP2Menu {VERSION}](https://raw.githubusercontent.com/lucylicious23/HP2Menu/v{VERSION}/docs/images/hero.jpg)
+
 {CHANGES}
 
 ### Installation
@@ -7,7 +9,7 @@ You need the PC version of *Need for Speed: Hot Pursuit 2* with the official pat
 - **New:** copy the `scripts` folder from `HP2Menu-{VERSION}.zip` into the game folder, next to `NFSHP2.exe`. Start the game and press **F8**, or **RB + D-pad left** on an Xbox controller.
 - **Update:** replace only `scripts\HP2Menu.asi`. Your `HP2Menu.ini` keeps your settings.
 
-Step-by-step instructions and troubleshooting: [docs/INSTALL.md](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/docs/INSTALL.md). Known problems: [README](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/README.md#project-status). What has been tested so far: [feature list](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/docs/FEATURES.md).
+Step-by-step instructions and troubleshooting: [docs/INSTALL.md](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/docs/INSTALL.md). Known problems: [README](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/README.md#project-status). Pictures: [gallery](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/docs/GALLERY.md). What has been tested so far: [feature list](https://github.com/lucylicious23/HP2Menu/blob/v{VERSION}/docs/FEATURES.md).
 
 Bug reports are welcome as issues; please attach `scripts\HP2Menu.log`.
 

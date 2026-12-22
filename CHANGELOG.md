@@ -8,11 +8,11 @@ This version also holds everything from 0.37 and 0.38, two test builds that were
 
 New:
 
-- Every car has working headlights and tail lights: the 24 drivable cars, their police versions and all traffic. The PC version keeps the headlights off, and most models have no data for them. The menu draws them with the game's own lamp function at the lamps of each model. Traffic also gets brake lights, which it lacks in the PC version.
-- Headlights light up the track in the dark. The game has no such light, so the menu draws the lit part of the road, trees and walls a second time with the track's own textures. The light bars of police cars colour their surroundings red and blue, and the horn switches to high beam for a moment. There are no shadows from this light, and cars are not lit by it. A test view and test pictures help to find places where the light is missing.
-- Cops can be wrecked (off by default), as in the PlayStation 2 version. Hard hits wear a police car down until it stops with a smoking engine. The damage grows with the square of the speed lost, so nudges hardly matter and a crash at full speed decides, also into its own roadblock. Without your doing no wall finishes a police car off. When the last one is out, the pursuit ends at once. Fitting lines from the game's own radio recordings play with it.
-- Spike strips without a roadblock: drop one behind you or put one ahead of you. Cops get flat tyres from them too.
-- The helicopter can throw spike strips in front of you, with its barrels or instead of them. A strip falls out of the helicopter about six seconds ahead of you, one at a time.
+- **Lamps on every car.** Every car has working headlights and tail lights: the 24 drivable cars, their police versions and all traffic. The PC version keeps the headlights off, and most models have no data for them. The menu draws them with the game's own lamp function at the lamps of each model. Traffic also gets brake lights, which it lacks in the PC version.
+- **Dynamic lighting.** Headlights light up the track in the dark. The game has no such light, so the menu draws the lit part of the road, trees and walls a second time with the track's own textures. The light bars of police cars colour their surroundings red and blue, and the horn switches to high beam for a moment. There are no shadows from this light, and cars are not lit by it. A test view and test pictures help to find places where the light is missing.
+- **Wreckable police cars.** Cops can be wrecked (off by default), as in the PlayStation 2 version. Hard hits wear a police car down until it stops with a smoking engine. The damage grows with the square of the speed lost, so nudges hardly matter and a crash at full speed decides, also into its own roadblock. Without your doing no wall finishes a police car off. When the last one is out, the pursuit ends at once. Fitting lines from the game's own radio recordings play with it.
+- **Spike strips** without a roadblock: drop one behind you or put one ahead of you. Cops get flat tyres from them too.
+- **Helicopter.** It can throw spike strips in front of you, with its barrels or instead of them. A strip falls out of the helicopter about six seconds ahead of you, one at a time.
 
 Fixed:
 

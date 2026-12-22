@@ -31,9 +31,10 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 - **Teleport:** waypoints, checkpoint, coordinates, race leader, nearest cop, long-distance track loading.
 - **Camera:** photo mode, free camera, cinema camera, car cameras, camera paths, screenshots, spectating any car.
 - **Replay:** cinema and free camera in replays, start a replay during a race, automatic replay after a race, hidden pause menu button, recordings up to 60 minutes.
-- **Other cars, police and race:** group and per-car control, formations, pursuit control, police and helicopter in modes without police, arrest options, instant win, chaos mode.
+- **Other cars, police and race:** group and per-car control, formations, pursuit control, wreckable police cars, spike strips, police and helicopter in modes without police, arrest options, instant win, chaos mode.
+- **Dynamic lighting:** headlights and police light bars light up the track in the dark; working lamps on every car.
 - **World and time:** moods, fog, light and sun, visibility, gravity, time scale, 3D debug overlays.
-- **Weather:** time of day, thunderstorm, lightning, rain, wet roads, snow.
+- **Weather:** day and night cycle, tracks that follow it, thunderstorm, lightning, rain, wet roads, snow.
 - **Audio:** music player, volume, engine sounds, police radio, speech jukebox, cut speech.
 - **Controller:** full XInput support for driving, for the game's menus and for the mod menu.
 - **Developer:** the game's developer switches, live diagnostics, telemetry panel.
@@ -44,14 +45,14 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 |---|---|
 | Cinema camera | Works, but can clip into rock and tunnel ceilings, which have no collision in the game data. |
 | Replays recorded with a controller | Can stop near the start because the playback no longer matches the recording. |
-| Wet and snowy roads | Spray works, but the lower grip is hardly noticeable. The cause is found: at speed the tyres never reach the lowered limit. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
-| Snow | Falls and settles, but the light baked into the tracks tints it. Some trees stay colourful or turn pink. |
+| Wet and snowy roads | Spray and grip work. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
+| Snow | Works. A few bushes stay green. |
+| Dynamic lighting | Works on the tracks. The light casts no shadows and does not shine on cars. The rear-view mirror still shows a bright day sky at night. |
 | Drive on two wheels | The car tips, but cannot really be driven. |
 | Free roam on sprint tracks | Opponents keep driving against you after the finish line. |
 | Traffic density | Has little visible effect, because the game only uses a small traffic pool. |
 | Draw distance | No visible effect yet. The loaded track sections are probably the limit, not the camera. |
 | Skip the intro at the main menu | The movie is skipped, but the front end still restarts briefly. |
-| Engine smoke | Forcing it works. Switching a car's own smoke off is still open. |
 | Own race position, live lap count | Lap count works; position is open. |
 | Status of AI and cars | Shown in the live diagnostics; a cleaner display is planned. |
 
