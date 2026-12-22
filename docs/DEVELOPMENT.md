@@ -8,15 +8,15 @@ Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`
 
 Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
 
-`release.bat 0.35` builds the plugin and packs `release\HP2Menu-0.35.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+`release.bat 0.36` builds the plugin and packs `release\HP2Menu-0.36.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
 
 ### Publishing a release
 
-Pushing a tag such as `v0.35` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if the menu footer shows another one.
+Pushing a tag such as `v0.36` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if the menu footer shows another one.
 
 ```
-git tag v0.35
-git push origin v0.35
+git tag v0.36
+git push origin v0.36
 ```
 
 ### Checking the menu pages without the game
@@ -61,7 +61,8 @@ All in `src`.
 | `replay.cpp` | Replay: start, control, status, reason for early stops, log of menu actions, wet grip journal |
 | `physics.cpp` | Physics editor: per-car snapshot, factors, recalculation through the game's functions, loader bug fix |
 | `world.cpp` | World look: fog, light, sun, visibility, particles, time of day, storm, rain, wet road, snow |
-| `snowcover.cpp`, `snowcover_tables.h` | Snow cover: turns the track's own textures white in memory and restores them; the tables list which textures are ground, road, rock and trees |
+| `snowcover.cpp`, `snowcover_tables.h` | Snow cover: turns the track's own textures white in memory and restores them; the tables list which textures are ground, road, rock, trees and painted shadows |
+| `bakedlight.cpp` | Track light: rewrites the vertex colours of the track right before a part is drawn, for night, weather and snow |
 | `audio.cpp` | Music player, volume, engine sound, police radio, speech jukebox |
 | `overlay3d.cpp` | 3D overlays drawn inside the game's world pass |
 | `screenshot.cpp` | Screenshots: back buffer in the `Present` hook, PNG through WIC in a worker thread |

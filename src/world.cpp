@@ -4,6 +4,7 @@
 #include "util.h"
 #include "autopilot.h"
 #include "replay.h"
+#include "bakedlight.h"
 #include "snowcover.h"
 #include <windows.h>
 #include <algorithm>
@@ -17,6 +18,7 @@ LightCfg light;
 VisCfg vis;
 FxCfg fx;
 TrafficCfg traffic;
+TrackLightCfg trackLight;
 DayCfg day;
 StormCfg storm;
 RainCfg rain;
@@ -32,6 +34,7 @@ struct Eff {
     bool lightOn = false;
     float amb[3] = {1, 1, 1}, sun[3] = {1, 1, 1};  // multipliers on the level's ambient and sun colour
     float az = 0.0f, el = 45.0f;
+    float track[3] = {1, 1, 1}, noSun = 0.0f;      // on the baked light of the track; noSun 0..1
 };
 Eff g_eff;
 
@@ -827,19 +830,20 @@ void __fastcall LodHook(uintptr_t self, int, uintptr_t dir, float* pos) {
 namespace {
 
 // key frames of a day; fog -1 = the track's own fog (colour, density or sky part)
-struct DayKey { float h; float fog[3]; float dens, sky; float amb; float ambC[3]; float sun; float sunC[3]; };
+// track = the light on the track itself (bakedlight), noSun = how far sunny patches and hard shadows are gone
+struct DayKey { float h; float fog[3]; float dens, sky; float amb; float ambC[3]; float sun; float sunC[3]; float track[3]; float noSun; };
 const DayKey kDay[] = {
-    {0.0f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}},       // midnight
-    {4.75f, {18, 24, 44}, 0.40f, 0.14f, 0.32f, {0.50f, 0.62f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}},      // late night
-    {5.9f, {72, 70, 100}, 0.40f, 0.08f, 0.50f, {0.75f, 0.75f, 1.00f}, 0.45f, {0.90f, 0.60f, 0.60f}},      // dawn
-    {6.9f, {215, 150, 110}, 0.35f, 0.03f, 0.75f, {1.00f, 0.70f, 0.50f}, 1.00f, {1.00f, 0.62f, 0.40f}},    // sunrise
-    {9.0f, {-1, -1, -1}, -1.0f, -1.0f, 0.95f, {1.00f, 0.93f, 0.86f}, 1.00f, {1.00f, 0.90f, 0.80f}},       // morning
-    {12.5f, {-1, -1, -1}, -1.0f, -1.0f, 1.00f, {1.00f, 1.00f, 1.00f}, 1.00f, {1.00f, 1.00f, 1.00f}},      // noon = the track
-    {16.5f, {-1, -1, -1}, -1.0f, -1.0f, 1.00f, {1.00f, 0.92f, 0.82f}, 1.05f, {1.00f, 0.88f, 0.75f}},      // afternoon
-    {19.0f, {215, 140, 95}, 0.30f, 0.015f, 0.80f, {1.00f, 0.62f, 0.40f}, 1.10f, {1.00f, 0.62f, 0.40f}},   // sunset
-    {20.25f, {60, 50, 80}, 0.38f, 0.10f, 0.45f, {0.60f, 0.60f, 1.00f}, 0.35f, {0.60f, 0.55f, 0.90f}},     // dusk
-    {21.5f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}},      // night
-    {24.0f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}},
+    {0.0f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}, {0.52f, 0.58f, 0.78f}, 1.0f},       // midnight
+    {4.75f, {18, 24, 44}, 0.40f, 0.14f, 0.32f, {0.50f, 0.62f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}, {0.53f, 0.59f, 0.79f}, 1.0f},      // late night
+    {5.9f, {72, 70, 100}, 0.40f, 0.08f, 0.50f, {0.75f, 0.75f, 1.00f}, 0.45f, {0.90f, 0.60f, 0.60f}, {0.70f, 0.68f, 0.84f}, 0.8f},      // dawn
+    {6.9f, {215, 150, 110}, 0.35f, 0.03f, 0.75f, {1.00f, 0.70f, 0.50f}, 1.00f, {1.00f, 0.62f, 0.40f}, {1.00f, 0.80f, 0.68f}, 0.3f},    // sunrise
+    {9.0f, {-1, -1, -1}, -1.0f, -1.0f, 0.95f, {1.00f, 0.93f, 0.86f}, 1.00f, {1.00f, 0.90f, 0.80f}, {1.02f, 0.98f, 0.93f}, 0.0f},       // morning
+    {12.5f, {-1, -1, -1}, -1.0f, -1.0f, 1.00f, {1.00f, 1.00f, 1.00f}, 1.00f, {1.00f, 1.00f, 1.00f}, {1.00f, 1.00f, 1.00f}, 0.0f},      // noon = the track
+    {16.5f, {-1, -1, -1}, -1.0f, -1.0f, 1.00f, {1.00f, 0.92f, 0.82f}, 1.05f, {1.00f, 0.88f, 0.75f}, {1.03f, 0.96f, 0.87f}, 0.0f},      // afternoon
+    {19.0f, {215, 140, 95}, 0.30f, 0.015f, 0.80f, {1.00f, 0.62f, 0.40f}, 1.10f, {1.00f, 0.62f, 0.40f}, {1.05f, 0.78f, 0.60f}, 0.3f},   // sunset
+    {20.25f, {60, 50, 80}, 0.38f, 0.10f, 0.45f, {0.60f, 0.60f, 1.00f}, 0.35f, {0.60f, 0.55f, 0.90f}, {0.68f, 0.64f, 0.82f}, 0.8f},     // dusk
+    {21.5f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}, {0.52f, 0.58f, 0.78f}, 1.0f},      // night
+    {24.0f, {14, 20, 36}, 0.40f, 0.15f, 0.30f, {0.45f, 0.60f, 1.00f}, 0.25f, {0.45f, 0.60f, 1.00f}, {0.52f, 0.58f, 0.78f}, 1.0f},
 };
 constexpr int kDayKeys = sizeof(kDay) / sizeof(kDay[0]);
 
@@ -881,6 +885,11 @@ void UpdateAtmos() {
     const float* ts = kTint[Clampi(light.sunTint, 0, TINT_COUNT - 1)];
     for (int i = 0; i < 3; ++i) e.amb[i] = ta[i] * Clampf(light.ambient, 0.0f, 4.0f), e.sun[i] = ts[i] * Clampf(light.sun, 0.0f, 4.0f);
     e.az = light.azimuth, e.el = light.elevation;
+    if (light.on) {
+        const float* tt = kTint[Clampi(light.trackTint, 0, TINT_COUNT - 1)];
+        for (int i = 0; i < 3; ++i) e.track[i] = tt[i] * Clampf(light.track, 0.05f, 2.0f);
+        e.noSun = Clampf((0.85f - (0.30f * e.track[0] + 0.59f * e.track[1] + 0.11f * e.track[2])) * 2.2f, 0.0f, 1.0f);
+    }
 
     // the track's own fog (the fog detour hands the original values back after every use)
     int trgb[3] = {128, 128, 128};
@@ -916,7 +925,9 @@ void UpdateAtmos() {
         for (int i = 0; i < 3; ++i) {
             e.amb[i] = Lerp(A.amb * A.ambC[i], B.amb * B.ambC[i], t);
             e.sun[i] = Lerp(A.sun * A.sunC[i], B.sun * B.sunC[i], t);
+            e.track[i] = Lerp(A.track[i], B.track[i], t);
         }
+        e.noSun = Lerp(A.noSun, B.noSun, t);
         // the sun rises at 6:30 in the east (base - 90°), stands over the track's own sun direction at noon and sets
         // at 19:30 in the west; the moon takes over from there along the same circle, so the azimuth never jumps
         if (h >= 6.5f && h < 19.5f) {
@@ -958,6 +969,11 @@ void UpdateAtmos() {
         e.sky = Lerp(e.sky, (std::max)(e.sky, 0.12f), a);
         static const float kCool[3] = {0.82f, 0.9f, 1.0f};
         for (int i = 0; i < 3; ++i) e.amb[i] *= Lerp(1.0f, dim * kCool[i], a), e.sun[i] *= Lerp(1.0f, dimSun, a);
+        // the track under clouds: no sunny patches, cooler and darker (snow clouds stay bright); at night little changes
+        static const float kCloud[3] = {0.70f, 0.75f, 0.82f};
+        float cloudy = Clampf(a * 1.4f, 0.0f, 1.0f), d = (g_snowKind ? 0.35f * g_stormAmt * Clampf(storm.dark, 0.0f, 1.0f) : a) * (night ? 0.4f : 1.0f);
+        for (int i = 0; i < 3; ++i) e.track[i] *= Lerp(1.0f, kCloud[i], d);
+        e.noSun = (std::max)(e.noSun, cloudy);
         if (storm.on) {
             if (g_nextFlash <= 0.0) g_nextFlash = now + Rnd(0.3f, 1.0f) * storm.every;
             if (now >= g_nextFlash) {
@@ -1496,9 +1512,9 @@ void SafeRainFrame(uintptr_t L) {
 // material, up to a zero row) leaves it out. CarParticle::LoadDefinitions 0x41ED00 is the only code that uses the list, by
 // two immediates: it gets a copy with one more row before the first race. The record's picture is the mud one ("0007"), so
 // it gets the soft cloud and white here; how it flies stays as the developers left it.
-constexpr int SNOW_ID = 0x41, EMITTER_ROWS = 19;
+constexpr int SNOW_ID = 0x41, POWDER_ID = 0x42, EMITTER_ROWS = 19;  // the same record twice: thrown grains and a low cloud
 constexpr uintptr_t kListImmA = 0x41EDC7, kListImmB = 0x41EDD0;
-uint32_t g_emitterList[(EMITTER_ROWS + 2) * 4];
+uint32_t g_emitterList[(EMITTER_ROWS + 3) * 4];
 const char kSnowName[] = "emitter_snow";
 bool g_snowListed = false, g_snowEmitterLogged = false;
 
@@ -1514,27 +1530,46 @@ void InstallSnowEmitter() {
         util::Log("Schnee: Partikel-Liste hat nicht %d Zeilen - ohne emitter_snow", EMITTER_ROWS);
         return;
     }
-    uint32_t* r = last + 4;
-    r[0] = (uint32_t)(uintptr_t)kSnowName, r[1] = SNOW_ID, r[2] = g_emitterList[6 * 4 + 2], r[3] = g_emitterList[6 * 4 + 3];  // like the water
+    for (int i = 0; i < 2; ++i) {
+        uint32_t* r = last + 4 + i * 4;
+        r[0] = (uint32_t)(uintptr_t)kSnowName, r[1] = SNOW_ID + i, r[2] = g_emitterList[6 * 4 + 2], r[3] = g_emitterList[6 * 4 + 3];  // like the water
+    }
     uint32_t at = (uint32_t)(uintptr_t)g_emitterList;
     g_snowListed = game::WriteCode(kListImmA, &at, 4) && game::WriteCode(kListImmB, &at, 4);
     util::Log("Schnee: emitter_snow %s", g_snowListed ? "in die Liste des Spiels eingetragen (ab der nächsten geladenen Strecke)" : "nicht eingetragen");
 }
 
+// An emitter record: +0x08 number, +0x0C life (ticks), +0x14/18/1C speed up/back/sideways, +0x20 how much the speeds vary,
+// +0x24 spread, +0x34 gravity (x 30 = m/s^2), +0x3C share of the car's own speed, +0x40 drag, +0x48/4C/50 size, growth and
+// how much the size varies, +0x54/58 colour at birth and death, +0x6C picture. The record as the makers left it throws
+// dark clods 6.6 m/s up and lets them drop like stones.
+struct SprayLook { int number, life, art; float up, back, side, vary, spread, gravity, carry, drag, size, grow, sizeVary, alpha; };
+
+void SetSpray(uintptr_t d, const SprayLook& s, float l) {
+    *(int*)(d + 8) = s.number, *(int*)(d + 0xC) = s.life;
+    *(float*)(d + 0x14) = s.up, *(float*)(d + 0x18) = s.back, *(float*)(d + 0x1C) = s.side, *(float*)(d + 0x20) = s.vary, *(float*)(d + 0x24) = s.spread;
+    *(float*)(d + 0x34) = s.gravity, *(float*)(d + 0x3C) = s.carry, *(float*)(d + 0x40) = s.drag;
+    *(float*)(d + 0x48) = s.size, *(float*)(d + 0x4C) = s.grow, *(float*)(d + 0x50) = s.sizeVary;
+    *(uint32_t*)(d + 0x54) = Argb(s.alpha, 238.0f * l, 244.0f * l, 255.0f * l);
+    *(uint32_t*)(d + 0x58) = Argb(0.0f, 238.0f * l, 244.0f * l, 255.0f * l);
+    uintptr_t art = ArtEntry(s.art);
+    if (art) *(uint32_t*)(d + 0x6C) = (uint32_t)art;
+}
+
 void SnowEmitterLook() {
-    uintptr_t d = FindEmitter(SNOW_ID);
+    // picture 0 is a white splash with single grains around it, 3 a soft cloud
+    static const SprayLook kGrains = {2, 13, 0, 3.0f, 6.5f, 0.8f, 0.9f, 0.16f, -0.36f, 0.45f, 0.97f, 0.12f, 0.50f, 1.0f, 235.0f};
+    static const SprayLook kPowder = {1, 20, 3, 0.7f, 2.5f, 0.4f, 0.8f, 0.20f, -0.02f, 0.60f, 0.94f, 0.18f, 0.95f, 0.6f, 72.0f};
+    uintptr_t d = FindEmitter(SNOW_ID), p = FindEmitter(POWDER_ID);
     if (!d) return;
     if (!g_snowEmitterLogged) {
         g_snowEmitterLogged = true;
-        util::Log("Schnee: emitter_snow geladen - %d Partikel, Leben %d, Größe %.2f (+%.2f), Farbe %08X", *(int*)(d + 8), *(int*)(d + 0xC), *(float*)(d + 0x48),
-                  *(float*)(d + 0x4C), *(unsigned*)(d + 0x54));
+        util::Log("Schnee: emitter_snow geladen (%s) - %d Partikel, Leben %d, Größe %.2f (+%.2f), Farbe %08X", p ? "Körner und Wolke" : "nur Körner", *(int*)(d + 8),
+                  *(int*)(d + 0xC), *(float*)(d + 0x48), *(float*)(d + 0x4C), *(unsigned*)(d + 0x54));
     }
     float l = g_eff.fogOn ? Clampf((g_eff.r + g_eff.g + g_eff.b) / 480.0f, 0.3f, 1.0f) : 1.0f;
-    *(uint32_t*)(d + 0x54) = Argb(170.0f, 235.0f * l, 242.0f * l, 255.0f * l);
-    *(uint32_t*)(d + 0x58) = Argb(0.0f, 235.0f * l, 242.0f * l, 255.0f * l);
-    *(float*)(d + 0x48) = 0.16f, *(float*)(d + 0x4C) = 0.45f;
-    uintptr_t art = ArtEntry(3);
-    if (art) *(uint32_t*)(d + 0x6C) = (uint32_t)art;
+    SetSpray(d, kGrains, l);
+    if (p) SetSpray(p, kPowder, l);
 }
 
 float g_coverClock = -1.0f;
@@ -1554,8 +1589,22 @@ void SnowFrame(uintptr_t track, bool first) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_snowFailed = true;
     }
-    float c = g_snowCover * Clampf(snow.cover, 0.0f, 1.0f), tr = Clampf(snow.trees, 0.0f, 1.0f);
-    snowcover::Frame(track, {c, c * Clampf(snow.road, 0.0f, 1.0f), c * tr, c * tr}, g_coverFrames < 240);
+    float c = g_snowCover * Clampf(snow.cover, 0.0f, 1.0f), tr = Clampf(snow.trees, 0.0f, 1.0f), rd = Clampf(snow.road, 0.0f, 1.0f);
+    float amt = trackLight.on ? Clampf(trackLight.amount, 0.0f, 1.5f) : 0.0f, noSun = g_eff.noSun * (std::min)(amt, 1.0f);
+    bool fast = g_coverFrames < 240;
+    snowcover::Frame(track, {c, c * rd, c * tr, c * tr, 0.85f * noSun}, fast);
+
+    bakedlight::Look l;
+    float grey = 0.35f * noSun;  // little light, little colour
+    l.tone[0] = (std::max)(grey, 0.7f * c), l.tone[1] = (std::max)(grey, c), l.tone[2] = (std::max)(grey, 0.9f * c);
+    l.tone[3] = (std::max)(grey, c * (std::min)(1.0f, tr * 1.2f)), l.tone[4] = (std::max)(0.6f * noSun, c * (std::min)(1.0f, tr * 1.25f));
+    l.lift[1] = c, l.lift[2] = c * (std::min)(1.0f, rd * 1.2f), l.lift[3] = l.lift[4] = c * tr;
+    l.flat = 0.5f * noSun;
+    for (int i = 0; i < 3; ++i) {
+        float t = Clampf(1.0f + (g_eff.track[i] - 1.0f) * amt, 0.06f, 1.5f);
+        l.tint[i] = t * (1.0f + 0.08f * c), l.sky[i] = (std::min)(1.0f, t * std::sqrt(t));  // the sky loses its light first
+    }
+    bakedlight::Frame(l, fast);
 }
 
 // ---- wet roads (v0.33) ----
@@ -1564,8 +1613,8 @@ void SnowFrame(uintptr_t track, bool first) {
 // (0x4171A0) emits that spray behind every wheel through Car::EmitSurfaceParticles; Car::UpdateDynamics (0x425000)
 // takes the grip from the same table (AI cars always read entry 1, the paved road). While it rains the hard surfaces
 // (grip >= 0.85, no spray of their own: paved, wood, cobble, slabs, concrete, metal ...) borrow from entry 14: its spray
-// (weaker in rain, stronger in the storm) and a little of its lower grip. The table is static data: it is put back as
-// soon as the rain is gone or the race ends.
+// (weaker in rain, stronger in the storm). The table is static data: it is put back as soon as the rain is gone or the
+// race ends. The lower grip is not a matter of the table any more (v0.36), see LimitTyres below.
 constexpr uintptr_t kSurfaces = 0x6943A8;
 constexpr int SURF_N = 23, SURF_STRIDE = 0x30, SURF_WET = 14, SURF_WATER = 6, SURF_ICE = 8, SURF_SNOW = 9;
 constexpr int S_GRIP = 0x04, S_SLIDE = 0x08, S_SMOKE = 0x20, S_SPRAY = 0x24, S_FROM = 0x28, S_RANGE = 0x2C;
@@ -1600,25 +1649,74 @@ bool HardSurface(int i) { return i != SURF_WET && g_surf[i].spray == 0 && g_surf
 volatile float g_gripWant = 0.0f, g_gripNow = 0.0f;  // wanted by the rain / in the table now (0 = dry)
 volatile DWORD g_lastCmdMs = 0;
 
-// 0..1 = part of the way to WetPaved (rain), GRIP_SNOW + 0..1 = part of the way to the game's own snow surface. One number,
-// so the replay journal keeps both.
-constexpr float GRIP_SNOW = 10.0f;
+// The share of cornering grip that is lost: 0..0.6 = rain, GRIP_SNOW + 0..0.6 = snow. One number, so the replay journal
+// keeps both.
+constexpr float GRIP_SNOW = 10.0f, GRIP_MAX = 0.6f;
+
+// Why not the friction values of the table: they only cap the tyre force (Wheel::LimitCombinedForce 0x427C50, force >
+// limit x load), and TyreSpec::CalculateLateralForce (0x423F30) grows more slowly than the load while the downforce adds
+// load with speed. So at speed the tyre never reaches the cap, and 8 % less friction was 1-2 % less grip on the road.
+// Instead the cap follows what the tyre can really do at the load it carries right now: right after Car::ApplyDownforce
+// (0x424530, the last thing that changes the loads before the forces are worked out) every wheel's limit becomes
+// share x (peak of its curve x ForceScale x load curve) / load. That holds for cornering, driving and braking alike.
+// The share 1 - loss / 0.6 was measured with the game's formulas: 0.15 -> 15 %, 0.3 -> 30 % less side force.
+constexpr uintptr_t kDownforceCall = 0x42665C, kDownforce = 0x424530, kIsAiCar = 0x414160;
+constexpr int CAR_WHEELS = 0x79C, WHEEL_SIZE = 0x128;
+constexpr int W_SPEC = 0x04, W_SURF = 0x84, W_LIMIT = 0x88, W_SLIDE = 0x8C, W_LOAD = 0xE8, W_HEALTH = 0x10C;
+constexpr int TS_SCALE = 0x24, TS_CURVE = 0x38, TS_CURVE_N = 26;
+bool g_gripHooked = false, g_gripFailed = false, g_gripLogged = false;
+
+void LimitTyres(uintptr_t car, float gk) {
+    bool snowy = gk >= GRIP_SNOW;
+    float loss = Clampf(snowy ? gk - GRIP_SNOW : gk, 0.0f, GRIP_MAX);
+    if (!(loss > 0.0f)) return;
+    // AI cars plan their corners for a dry road: half the effect, so that they stay on it
+    bool ai = (((unsigned(__thiscall*)(uintptr_t))kIsAiCar)(car) & 0xFF) != 0;
+    if (ai) loss *= 0.5f;
+    float logLimit = 0.0f, logLoad = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        uintptr_t w = car + CAR_WHEELS + i * WHEEL_SIZE;
+        int surf = *(int*)(w + W_SURF);
+        float load = *(float*)(w + W_LOAD);
+        uintptr_t spec = *(uintptr_t*)(w + W_SPEC);
+        if (surf <= 0 || surf == SURF_WATER || surf == SURF_WET || surf == SURF_ICE || surf == SURF_SNOW || !(load > 1.0f) || !spec) continue;
+        float l = loss;
+        if (!snowy && !(g_surfState == 1 && HardSurface(surf))) l *= 0.5f;  // grass, gravel and earth are slippery already
+        float peak = 0.0f;
+        for (int k = 0; k < TS_CURVE_N; ++k) peak = (std::max)(peak, *(float*)(spec + TS_CURVE + k * 4));
+        float x = (std::min)(load * 0.00025f, 2.5f);
+        float byLoad = Clampf((1.24533f - 0.242574f * x) * x + 0.00726f, 0.0f, 1.65f);  // the load curve of 0x423F30
+        float share = (std::max)(1.0f - l / GRIP_MAX, 0.1f);
+        float ease = (std::min)(l * 10.0f, 1.0f);           // the finer parts fade in with the first 10 %
+        if (i < 2) share *= 1.0f - 0.08f * ease;            // the front gives way first, like on the dry road
+        float limit = share * peak * *(float*)(spec + TS_SCALE) * byLoad * *(float*)(w + W_HEALTH) / load;
+        if (!(limit > 0.0f && limit < *(float*)(w + W_LIMIT))) continue;
+        if (!i) logLimit = *(float*)(w + W_LIMIT), logLoad = load;
+        *(float*)(w + W_LIMIT) = limit;
+        *(float*)(w + W_SLIDE) = (std::min)(*(float*)(w + W_SLIDE), limit * (0.95f - (snowy ? 0.05f : 0.03f) * ease));
+    }
+    if (!ai && logLimit > 0.0f && !g_gripLogged) {
+        g_gripLogged = true;
+        util::Log("Haftung: %s, %.0f %% weniger - Reifen vorn links bei %.0f N Last: Grenze %.2f statt %.2f", snowy ? "Schnee" : "Regen", loss * 100.0f, logLoad,
+                  *(float*)(car + CAR_WHEELS + W_LIMIT), logLimit);
+    }
+}
+
+void __cdecl DownforceHook(uintptr_t car) {  // simulation thread, every car in every step
+    ((void(__cdecl*)(uintptr_t))kDownforce)(car);
+    float gk = g_gripNow;
+    if (!(gk > 0.0f) || g_gripFailed) return;
+    __try {
+        LimitTyres(car, gk);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_gripFailed = true;
+        util::Log("Haftung: abgebrochen (Ausnahme)");
+    }
+}
 
 void WriteGrip(float gk) {
-    if (g_surfState != 1) return;
-    bool snowy = gk >= GRIP_SNOW;
-    float k = Clampf(snowy ? gk - GRIP_SNOW : gk, 0.0f, 1.0f);
-    const SurfSave& to = g_surf[snowy ? SURF_SNOW : SURF_WET];
-    for (int i = 0; i < SURF_N; ++i) {
-        const SurfSave& o = g_surf[i];
-        // rain: the hard surfaces; snow lies on everything but water and the two slippery ones themselves
-        bool mine = snowy ? i != SURF_WATER && i != SURF_ICE && i != SURF_SNOW : HardSurface(i);
-        uintptr_t e = kSurfaces + i * SURF_STRIDE;
-        *(float*)(e + S_GRIP) = mine ? (std::min)(o.grip, Lerp(o.grip, to.grip, k)) : o.grip;
-        *(float*)(e + S_SLIDE) = mine ? (std::min)(o.slide, Lerp(o.slide, to.slide, k)) : o.slide;
-    }
+    if (gk <= 0.0f) g_gripLogged = false;  // the next rain or snow writes its line again
     g_gripNow = gk;
-    if (gk > 0.0f) g_surfTouched = true;
 }
 
 void __cdecl ReplayGrip(float gk) {  // simulation thread, playback: the value noted for this command
@@ -1628,15 +1726,14 @@ void __cdecl ReplayGrip(float gk) {  // simulation thread, playback: the value n
 }
 
 void RestoreSurfaces() {
+    if (g_gripNow > 0.0f) WriteGrip(0.0f);
     if (!g_surfTouched) return;
     for (int i = 0; i < SURF_N; ++i) {
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
-        *(float*)(e + S_GRIP) = g_surf[i].grip, *(float*)(e + S_SLIDE) = g_surf[i].slide;
         *(int*)(e + S_SPRAY) = g_surf[i].spray, *(float*)(e + S_FROM) = g_surf[i].from, *(float*)(e + S_RANGE) = g_surf[i].range;
         *(int*)(e + S_SMOKE) = g_surf[i].smoke;
     }
     g_surfTouched = false;
-    g_gripNow = 0.0f;
 }
 
 void WetFrame(bool inRace) {
@@ -1667,8 +1764,8 @@ void WetFrame(bool inRace) {
 
     // the grip in 1/32 steps of the fade, so a fade is a few dozen noted changes, not one per frame
     float fade = std::floor(g_wetGrip * 32.0f + 0.5f) / 32.0f;
-    float gWant = Clampf(rain.wetGrip, 0.0f, 0.6f) * (stormy ? 1.5f : 1.0f) * fade;
-    if (snowy) gWant = Clampf(snow.slip, 0.0f, 1.0f) * fade > 0.0f ? GRIP_SNOW + Clampf(snow.slip, 0.0f, 1.0f) * fade : 0.0f;
+    float gWant = (std::min)(Clampf(rain.wetGrip, 0.0f, GRIP_MAX) * (stormy ? 1.4f : 1.0f), GRIP_MAX) * fade;
+    if (snowy) gWant = Clampf(snow.slip, 0.0f, GRIP_MAX) * fade > 0.0f ? GRIP_SNOW + Clampf(snow.slip, 0.0f, GRIP_MAX) * fade : 0.0f;
     g_gripWant = gWant;
     bool played = replay::GripReplayed();  // a playback sets the grip of the recording
     bool cmds = !played && GetTickCount() - g_lastCmdMs < 400;  // the simulation takes it at its next command
@@ -1682,15 +1779,22 @@ void WetFrame(bool inRace) {
     if (!played && !cmds && gk != g_gripNow) WriteGrip(gk);
     float k = Clampf(snowy ? snow.sprayAmt : rain.sprayAmt, 0.0f, 2.0f) * (stormy && !snowy ? 1.6f : 1.0f) * g_wetSpray;
     const SurfSave& w = g_surf[SURF_WET];
-    int powder = snowy && FindEmitter(SNOW_ID) ? SNOW_ID : 0;
+    int powder = snowy && FindEmitter(SNOW_ID) ? SNOW_ID : 0, spray = powder;
+    if (powder && FindEmitter(POWDER_ID)) {  // rolling wheels throw grains and leave a low cloud: in turns, step by step
+        static int lastTick = 0;
+        static bool cloud = false;
+        int tick = util::ReadOr<int>(game::kSimTick, 0);
+        if (tick != lastTick) lastTick = tick, cloud = !cloud;
+        if (cloud) spray = POWDER_ID;
+    }
     for (int i = 0; i < SURF_N; ++i) {
         const SurfSave& o = g_surf[i];
         uintptr_t e = kSurfaces + i * SURF_STRIDE;
         bool mine = k >= 0.05f && (snowy ? i != SURF_WATER && i != SURF_WET : HardSurface(i));
-        *(int*)(e + S_SPRAY) = !mine ? o.spray : powder ? powder : w.spray;
+        *(int*)(e + S_SPRAY) = !mine ? o.spray : powder ? spray : w.spray;
         *(float*)(e + S_FROM) = mine ? w.from / (std::min)(k, 1.0f) : o.from;
         *(float*)(e + S_RANGE) = mine ? w.range / k : o.range;
-        *(int*)(e + S_SMOKE) = mine && powder ? powder : o.smoke;  // no tyre smoke on snow
+        *(int*)(e + S_SMOKE) = mine && powder ? powder : o.smoke;  // sliding wheels throw grains, no tyre smoke on snow
     }
     g_surfTouched = true;
 }
@@ -1700,10 +1804,7 @@ void RecordCommand() {
     g_lastCmdMs = GetTickCount();
     __try {
         float want = g_gripWant;
-        if (want != g_gripNow) {
-            if (g_surfState == 1) WriteGrip(want);
-            else if (want <= 0.0f) g_gripNow = 0.0f;
-        }
+        if (want != g_gripNow) WriteGrip(want);
         replay::NoteGrip(g_gripNow);
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
@@ -1816,6 +1917,8 @@ void __cdecl PlayerSoundsHook() {
 
 }  // namespace
 
+void DeviceReset() { bakedlight::Renew(); }
+
 void Lightning() { g_flashAt = util::Seconds(); }
 
 SnowState SnowInfo() {
@@ -1830,7 +1933,7 @@ RainState RainInfo() {
     s.covered = g_rainCovered, s.defOk = g_rainDefOk, s.lodOk = g_rainLodOk, s.lensOk = g_rainLensOk, s.failed = g_rainFailed;
     s.wet = g_wetSpray, s.surfOk = g_surfState, s.noiseHooked = g_noiseHooked && !g_noiseFailed && !g_loopFailed, s.noise = g_noiseLevel;
     s.loopSfx = g_loopFor >= 0 || rain.noiseSfx >= 0 ? g_loopSfx : -2, s.loopTrack = g_loopTrack;
-    s.pool = g_poolN, s.poolFree = g_poolFree, s.grip = g_gripNow >= GRIP_SNOW ? g_gripNow - GRIP_SNOW : g_gripNow;
+    s.pool = g_poolN, s.poolFree = g_poolFree, s.grip = !g_gripHooked || g_gripFailed ? -1.0f : g_gripNow >= GRIP_SNOW ? g_gripNow - GRIP_SNOW : (float)g_gripNow;
     return s;
 }
 
@@ -1860,6 +1963,8 @@ bool Install() {
     if (PatchCall(kLodCall, kLodFn, (void*)&LodHook, "Auto-LOD")) g_installed |= 64;
     if (PatchCall(kSunCall, kSunPass, (void*)&SunHook, "Sonne")) g_installed |= 128;
     if (PatchCall(kPlayerSoundsCall, kPlayerSounds, (void*)&PlayerSoundsHook, "Regenrauschen")) g_installed |= 256, g_noiseHooked = true;
+    if (!bakedlight::Install()) util::Log("Streckenlicht: nicht installiert");
+    g_gripHooked = PatchCall(kDownforceCall, kDownforce, (void*)&DownforceHook, "Haftung bei Nässe und Schnee");
     util::Log("Welt: Hooks installiert (Nebel %d, Scheinwerfer %d, Blaulicht %d, Sichtbarkeit %d, Licht %d, Auto-LOD %d, Sonne %d)", g_installed & 1,
               (g_installed >> 1) & 1, (g_installed >> 2) & 1, (g_installed >> 3) & 1, (g_installed >> 4) & 1, (g_installed >> 6) & 1,
               (g_installed >> 7) & 1);
@@ -1895,6 +2000,7 @@ void OnFrame() {
             ApplyGlowSize(true);
             ApplyWorldParticles(L, true);
             snowcover::Forget();        // the textures go with the track
+            bakedlight::Frame({}, true);  // the front end is drawn as it is
             g_snowCover = 0.0f;
             g_triedN = 0, g_glowN = 0;  // the car models are rebuilt for the next race
             g_wasInRace = false;
@@ -2043,6 +2149,7 @@ void ApplyPreset(int p) {
     SeedLight();
     fog.on = light.on = fog.enabled = true;
     vis.headlights = 0;
+    light.track = 1.0f, light.trackTint = TINT_NEUTRAL;
     auto setFog = [](int r, int g, int b, float d, float s) { fog.r = r, fog.g = g, fog.b = b, fog.density = d, fog.sky = s; };
     switch (p) {
     case PRESET_HAZE:
@@ -2053,11 +2160,13 @@ void ApplyPreset(int p) {
         setFog(215, 140, 95, 0.3f, 0.015f);
         light.ambient = 0.8f, light.ambientTint = TINT_SUNSET;
         light.sun = 1.1f, light.sunTint = TINT_SUNSET, light.elevation = 10.0f;
+        light.track = 1.05f, light.trackTint = TINT_WARM;
         break;
     case PRESET_OVERCAST:
         setFog(150, 155, 165, 0.7f, 0.04f);
         light.ambient = 0.8f, light.ambientTint = TINT_COOL;
         light.sun = 0.4f, light.sunTint = TINT_COOL;
+        light.track = 0.6f, light.trackTint = TINT_NEUTRAL;
         break;
     case PRESET_FOG:
         setFog(175, 180, 185, 1.6f, 0.25f);
@@ -2067,6 +2176,7 @@ void ApplyPreset(int p) {
         setFog(14, 20, 36, 0.4f, 0.15f);
         light.ambient = 0.3f, light.ambientTint = TINT_MOON;
         light.sun = 0.25f, light.sunTint = TINT_MOON, light.elevation = 35.0f;
+        light.track = 0.65f, light.trackTint = TINT_COOL;
         vis.headlights = 2;
         break;
     }

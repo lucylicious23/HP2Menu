@@ -2,6 +2,19 @@
 
 Version 0.34.1 is the first public release. The versions before it were development builds.
 
+## 0.36
+
+New:
+
+- The light of the tracks follows the time of day and the weather. Sun and shade are painted into the tracks, so they stayed sunny at night until now. The menu recolours that light in memory: dark at night, warm in the evening, without sunny patches in rain and snow. Strength and colour are adjustable.
+- Large police force (off by default): 12 police cars instead of 8 at most, 4 of them for roadblocks, in Free Run and in single races.
+
+Changed:
+
+- Rain and snow now take a real share of the tyres' grip at every speed: 15 % in rain and 30 % in snow by default. In 0.35 it was only 1 to 5 % in corners.
+- Snow: the painted light and the trees lose their colour as well, so the snow no longer looks bleached and no tree stays yellow or turns pink.
+- The snow spray behind the wheels is made of thrown grains and a low cloud instead of steam-like puffs.
+
 ## 0.35
 
 New:

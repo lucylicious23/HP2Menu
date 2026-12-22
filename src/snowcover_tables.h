@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 namespace snowtab {
-enum Class : uint8_t { NONE, GROUND, ROAD, ROCK, TREE };
+enum Class : uint8_t { NONE, GROUND, ROAD, ROCK, TREE, SHADE, CLASSES };  // SHADE: grey pictures of tree and building shadows that are multiplied onto the road
 constexpr uint16_t kAlpineGround[] = {
     0, 1, 3, 15, 48, 52, 69, 70, 82, 93, 103, 108, 109, 117, 122, 139, 159, 225};
 constexpr uint16_t kAlpineRoad[] = {
@@ -19,7 +19,7 @@ constexpr uint16_t kMeditRoad[] = {
 constexpr uint16_t kMeditRock[] = {
     7, 12, 58, 62, 101, 118, 120, 122, 141, 144};
 constexpr uint16_t kMeditTree[] = {
-    2, 3, 4, 11, 30, 83, 84, 85, 93, 94, 95, 114, 123, 124, 125, 126, 133, 134, 135, 136, 137, 149, 165, 166};
+    2, 3, 4, 11, 20, 30, 45, 54, 83, 84, 85, 93, 94, 95, 114, 123, 124, 125, 126, 133, 134, 135, 136, 137, 149, 165, 166};
 constexpr uint16_t kParklandGround[] = {
     12, 14, 31, 57, 64, 97, 121, 139, 165, 172, 181, 202};
 constexpr uint16_t kParklandRoad[] = {
@@ -41,14 +41,24 @@ constexpr uint16_t kTropicsTree[] = {
     0, 1, 3, 4, 5, 6, 18, 27, 62, 66, 67, 68, 79, 114, 126, 182, 191, 233, 234, 248, 249, 264, 268, 269, 271, 272,
     280, 281, 306, 318, 319, 320, 321, 322, 323, 324, 329, 330, 331, 338, 344, 345, 368, 369, 399, 400, 458, 460, 468,
     491, 531};
+constexpr uint16_t kAlpineShade[] = {
+    9, 46, 59, 66, 91, 111, 118, 124, 125, 217};
+constexpr uint16_t kMeditShade[] = {
+    25, 35, 63, 74, 75, 105, 113, 121, 127, 138, 147, 153, 158, 162, 170};
+constexpr uint16_t kParklandShade[] = {
+    15, 43, 68, 69, 81, 84, 86, 113, 114, 117, 131, 136, 144, 145, 146, 151, 155, 162, 168, 170, 179, 184, 189, 191,
+    192, 196, 197, 200, 203};
+constexpr uint16_t kTropicsShade[] = {
+    28, 29, 75, 117, 199, 223, 231, 239, 254, 257, 274, 283, 285, 286, 288, 289, 290, 291, 292, 293, 294, 295, 296,
+    315, 326, 334, 397, 403, 449, 471, 484, 486, 514, 516};
 struct List { const uint16_t* v; int n; };
-struct Env { const char* name; int textures; List list[5]; };  // told apart by the number of textures in track.fsh
+struct Env { const char* name; int textures; List list[6]; };  // told apart by the number of textures in track.fsh
 #define SNOW_L(a) {a, (int)(sizeof(a) / sizeof(a[0]))}
 constexpr Env kEnvs[] = {
-    {"Alpine", 240, {{nullptr, 0}, SNOW_L(kAlpineGround), SNOW_L(kAlpineRoad), SNOW_L(kAlpineRock), SNOW_L(kAlpineTree)}},
-    {"Medit", 179, {{nullptr, 0}, SNOW_L(kMeditGround), SNOW_L(kMeditRoad), SNOW_L(kMeditRock), SNOW_L(kMeditTree)}},
-    {"Parkland", 205, {{nullptr, 0}, SNOW_L(kParklandGround), SNOW_L(kParklandRoad), SNOW_L(kParklandRock), SNOW_L(kParklandTree)}},
-    {"Tropics", 542, {{nullptr, 0}, SNOW_L(kTropicsGround), SNOW_L(kTropicsRoad), SNOW_L(kTropicsRock), SNOW_L(kTropicsTree)}},
+    {"Alpine", 240, {{nullptr, 0}, SNOW_L(kAlpineGround), SNOW_L(kAlpineRoad), SNOW_L(kAlpineRock), SNOW_L(kAlpineTree), SNOW_L(kAlpineShade)}},
+    {"Medit", 179, {{nullptr, 0}, SNOW_L(kMeditGround), SNOW_L(kMeditRoad), SNOW_L(kMeditRock), SNOW_L(kMeditTree), SNOW_L(kMeditShade)}},
+    {"Parkland", 205, {{nullptr, 0}, SNOW_L(kParklandGround), SNOW_L(kParklandRoad), SNOW_L(kParklandRock), SNOW_L(kParklandTree), SNOW_L(kParklandShade)}},
+    {"Tropics", 542, {{nullptr, 0}, SNOW_L(kTropicsGround), SNOW_L(kTropicsRoad), SNOW_L(kTropicsRock), SNOW_L(kTropicsTree), SNOW_L(kTropicsShade)}},
 };
 #undef SNOW_L
 }  // namespace snowtab

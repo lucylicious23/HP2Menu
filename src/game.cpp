@@ -1392,8 +1392,63 @@ void SendHeliHome() {
 namespace {
 constexpr uintptr_t kCountParticipants = 0x4FBD90;
 constexpr uintptr_t kCountSlotFreeRun = 0x66447C, kCountSlotSingle = 0x664AB4;  // slot 7 of the two race classes
-constexpr int SET_MODE = 0x94, SET_AICOPS = 0xAC, SET_COPS = 0xF4, SET_MAXBUSTS = 0x8D8;
+constexpr int SET_MODE = 0x94, SET_ALL = 0xA8, SET_AICOPS = 0xAC, SET_HUMANS = 0xB0, SET_RACERS = 0xB4, SET_TRAFFIC = 0xB8, SET_COPS = 0xF4, SET_MAXBUSTS = 0x8D8;
 int g_copsMode = 0, g_bustLimit = -1;
+
+// The large police force. The game never makes more than 12 racers and police cars together (8 of them police), because its
+// pool of car models has 16 places and traffic takes 4. The dispatcher (ChaseManager) has room for 8 patrol cars and 4 for
+// roadblocks, the race for 24 cars. So: model pool for 24, 12 police cars, 4 of them for roadblocks.
+constexpr int CARS_MAX = 24, FORCE_MAX = 12, FORCE_BLOCK = 4, MODEL_SIZE = 0xFE0;
+constexpr uintptr_t kPoolSize[] = {0x431423, 0x43156D, 0x431733};    // push 0xFE04: bytes of the pool, in the three functions that make it
+constexpr uintptr_t kPoolCtor[] = {0x431448, 0x431593, 0x431754};    // push 0x10: how many models are constructed
+constexpr uintptr_t kPoolCount[] = {0x431454, 0x43159F, 0x431760};   // mov [eax], 0x10: how many are destroyed
+constexpr uintptr_t kCarsBytes = 0x53BA59, kCarsClass = 0x83C1B0;    // CLASS_CARS: size in the code / handle, 0 until it exists
+constexpr uintptr_t kShareA = 0x4FC44C, kShareB = 0x4FC450, kShareC = 0x4FD064;  // -2, 2, -2: the roadblock cars of a force
+bool g_bigForce = false;
+int g_bigPool = 0;  // 0 not tried, 1 ready, -1 unknown bytes
+
+bool RoadblockShare(int n) {
+    int8_t minus = (int8_t)-n;
+    int32_t plus = n;
+    if (util::ReadOr<int8_t>(kShareA, 0) == minus) return true;
+    return WriteCode(kShareA, &minus, 1) && WriteCode(kShareB, &plus, 4) && WriteCode(kShareC, &minus, 1);
+}
+
+void GrowModelPool() {
+    if (g_bigPool) return;
+    g_bigPool = -1;
+    bool known = util::ReadOr<int8_t>(kShareA, 0) == -2 && util::ReadOr<int32_t>(kShareB, 0) == 2 && util::ReadOr<int8_t>(kShareC, 0) == -2;
+    for (int i = 0; i < 3; ++i)
+        known = known && util::ReadOr<int32_t>(kPoolSize[i], 0) == 16 * MODEL_SIZE + 4 && util::ReadOr<int8_t>(kPoolCtor[i], 0) == 16 &&
+                util::ReadOr<int32_t>(kPoolCount[i], 0) == 16;
+    if (!known) {
+        util::Log("Große Polizei: unbekannter Programmcode - nicht möglich");
+        return;
+    }
+    int32_t bytes = CARS_MAX * MODEL_SIZE + 4, count = CARS_MAX;
+    int8_t ctor = CARS_MAX;
+    bool ok = true;
+    for (int i = 0; i < 3; ++i) ok = WriteCode(kPoolSize[i], &bytes, 4) && WriteCode(kPoolCtor[i], &ctor, 1) && WriteCode(kPoolCount[i], &count, 4) && ok;
+    int32_t mem = util::ReadOr<int32_t>(kCarsBytes, 0), want = 0xE00000;
+    bool early = util::ReadOr<uint32_t>(kCarsClass, 1) == 0;
+    if (mem == 0x700000 && early && WriteCode(kCarsBytes, &want, 4)) mem = want;  // HP2WSFix has raised it already
+    g_bigPool = ok ? 1 : -1;
+    util::Log("Automodelle: Speicher für %d statt 16 (%s), Auto-Speicher %.1f MB", CARS_MAX, ok ? "bereit" : "Fehler", mem / 1048576.0f);
+}
+
+void EnlargeForce(uintptr_t h, int mode) {
+    int cops = util::ReadOr<int>(h + SET_AICOPS, 0), humans = util::ReadOr<int>(h + SET_HUMANS, 0), racers = util::ReadOr<int>(h + SET_RACERS, 0);
+    int free = CARS_MAX - humans - racers - util::ReadOr<int>(h + SET_TRAFFIC, 0);
+    // a pool that was made before the change still has 16 places: then the next race is the first large one
+    uintptr_t models = util::Ptr(util::Ptr(util::Ptr(kGame) + 0x34) + 0x13D74);
+    bool room = !models || util::ReadOr<int>(models - 4, 0) >= CARS_MAX;
+    bool big = g_bigForce && g_bigPool == 1 && room && (mode == 0 || mode == 1) && humans == 1 && cops > 2 && free >= FORCE_MAX;
+    if (g_bigPool == 1 && !RoadblockShare(big ? FORCE_BLOCK : 2)) big = false;
+    if (!big) return;
+    util::Write<int>(h + SET_AICOPS, FORCE_MAX);
+    util::Write<int>(h + SET_ALL, humans + racers + FORCE_MAX);
+    util::Log("Große Polizei: %d statt %d Wagen, davon %d für Sperren", FORCE_MAX, cops, FORCE_BLOCK);
+}
 
 uintptr_t RaceSetup() { return util::Ptr(util::Ptr(kGame) + 0x48); }
 
@@ -1403,6 +1458,7 @@ void CountWithCops(uintptr_t race, bool wanted, const char* what) {
     bool add = wanted && was == 0 && (mode == 0 || mode == 1);  // quick race and single challenge, never career or network
     if (add) util::Write<int>(h + SET_COPS, 1);
     ((ThisVoidFn)kCountParticipants)(race, 0);
+    EnlargeForce(h, mode);
     if (add) {
         util::Write<int>(h + SET_COPS, was);  // only this count needs it; the next race starts from the player's own choice
         util::Log("%s mit Polizei: %d Cops", what, util::ReadOr<int>(h + SET_AICOPS, 0));
@@ -1418,13 +1474,14 @@ bool HookCountSlot(uintptr_t slot, void* fn) {
 }
 }  // namespace
 
-void SetCopsEverywhere(int mode) {
+void SetCopsEverywhere(int mode, bool big) {
     static bool tried = false;
-    g_copsMode = mode;
-    if (!g_ok || tried || mode == 0) return;
+    g_copsMode = mode, g_bigForce = big;
+    if (g_ok && big) GrowModelPool();
+    if (!g_ok || tried || (mode == 0 && !big)) return;
     tried = true;
     bool a = HookCountSlot(kCountSlotFreeRun, (void*)CountFreeRun), b = HookCountSlot(kCountSlotSingle, (void*)CountSingle);
-    util::Log("Polizei in Modi ohne Polizei: Probefahrt %s, Einzelrennen %s", a ? "bereit" : "nicht möglich", b ? "bereit" : "nicht möglich");
+    util::Log("Polizei beim Rennaufbau: Probefahrt %s, Einzelrennen %s", a ? "bereit" : "nicht möglich", b ? "bereit" : "nicht möglich");
 }
 
 void SetBustLimit(bool unlimited) {

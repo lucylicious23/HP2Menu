@@ -237,7 +237,7 @@ bool HeliSummoned();                       // our stand-in keeps one in the air
 void SendHeliHome();
 // Police in modes that have none: the race setup (Race::CountParticipants 0x4FBD90) reads the option "cops" (H+0xF4),
 // and the Free Run screen always sets it to 0. 0 = as in the game, 1 = Free Run, 2 = also single races without police.
-void SetCopsEverywhere(int mode);
+void SetCopsEverywhere(int mode, bool big);  // big: 12 police cars instead of 8, 4 of them for roadblocks
 void SetBustLimit(bool unlimited);         // too many busts normally end the race
 bool HeliPos(float out[3]);                // world position of a flying police helicopter (its body, like a car's)
 void RushHeli();                           // per tick: start an assigned helicopter without the delay

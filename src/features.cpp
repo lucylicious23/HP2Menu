@@ -53,6 +53,7 @@ struct Settings {
     bool overlaySpeed = false;
     bool kmh = true;
     bool freeRoamAuto = true;  // Free Roam switches itself on in the game's Free Run mode
+    bool copsBig = false;      // 12 police cars instead of 8 (Free Run and single races)
     int copsMode = 0;          // police where the game has none: 0 off, 1 Free Run, 2 also single races
     int cutContent = 0;        // game::CUT_* bits, applied at game start only
     bool telemetry = false;    // BeamNG-style panel bottom left
@@ -110,6 +111,7 @@ void LoadSettings() {
     S.apVk = I("AutopilotKey", VK_F6);
     S.freeRoamAuto = I("FreeRoamAuto", 1) != 0;
     S.copsMode = (std::min)((std::max)(I("CopsInOtherModes", 0), 0), 2);
+    S.copsBig = I("LargePoliceForce", 0) != 0;
     S.cutContent = I("CutContent", 0) & 7;
     S.telemetry = I("Telemetry", 0) != 0;
     S.foldSections = I("SectionsAsSubmenus", 1) != 0;
@@ -189,6 +191,9 @@ void LoadSettings() {
     {
         int sm = (int)GetPrivateProfileIntA("World", "ShadowMinSun", 15, g_ini);
         world::shadowMinSun = (float)(sm < 1 ? 1 : sm > 60 ? 60 : sm);
+        world::trackLight.on = GetPrivateProfileIntA("World", "TrackLight", 1, g_ini) != 0;
+        int tl = (int)GetPrivateProfileIntA("World", "TrackLightPercent", 100, g_ini);
+        world::trackLight.amount = (tl < 0 ? 0 : tl > 150 ? 150 : tl) / 100.0f;
     }
     {  // the look of the rain (on / off is not kept, like the day cycle and the storm)
         auto RF = [](const char* k, float d, float lo, float hi) {
@@ -247,7 +252,7 @@ void LoadSettings() {
         s.opacity = WF("Opacity", s.opacity, 0.1f, 1.0f), s.wind = WF("Wind", s.wind, 0.0f, 20.0f), s.windDir = WF("WindDir", s.windDir, 0.0f, 359.0f);
         s.art = WI("Texture", s.art, 0, 20), s.grey = WI("GreySky", s.grey, 0, 1) != 0, s.ground = WI("Ground", s.ground, 0, 1) != 0;
         s.cover = WF("Cover", s.cover, 0.1f, 1.0f), s.road = WF("Road", s.road, 0.0f, 1.0f), s.trees = WF("Trees", s.trees, 0.0f, 1.0f);
-        s.settle = WF("SettleSeconds", s.settle, 0.0f, 300.0f), s.slip = WF("Slippery", s.slip, 0.0f, 1.0f);
+        s.settle = WF("SettleSeconds", s.settle, 0.0f, 300.0f), s.slip = WF("Slippery", s.slip, 0.0f, 0.6f);
         s.spray = WI("Spray", s.spray, 0, 1) != 0, s.sprayAmt = WF("SprayAmount", s.sprayAmt, 0.0f, 2.0f), s.noise = WI("WindNoise", s.noise, 0, 1) != 0;
     }
     auto PF =[](const char* k, float d, float lo, float hi) {
@@ -296,6 +301,7 @@ void SaveSettings() {
     W("AutopilotKey", S.apVk);
     W("FreeRoamAuto", S.freeRoamAuto ? 1 : 0);
     W("CopsInOtherModes", S.copsMode);
+    W("LargePoliceForce", S.copsBig ? 1 : 0);
     W("CutContent", S.cutContent);
     W("Telemetry", S.telemetry ? 1 : 0);
     W("SectionsAsSubmenus", S.foldSections ? 1 : 0);
@@ -381,6 +387,9 @@ void SaveSettings() {
     IniPut("World", "CarDetailZoom", world::vis.carLodZoom ? "1" : "0");
     sprintf_s(b, "%d", (int)(world::shadowMinSun + 0.5f));
     IniPut("World", "ShadowMinSun", b);
+    IniPut("World", "TrackLight", world::trackLight.on ? "1" : "0");
+    sprintf_s(b, "%d", (int)(world::trackLight.amount * 100.0f + 0.5f));
+    IniPut("World", "TrackLightPercent", b);
     const world::RainCfg& r = world::rain;
     auto RW = [&b](const char* k, float v) {
         sprintf_s(b, "%.3f", v);
@@ -4474,9 +4483,13 @@ void CopsPage(Menu& m) {
     {
         static const char* const kDe[] = {"wie im Spiel", "Probefahrt", "auch Einzelrennen"};
         static const char* const kEn[] = {"as in the game", "Free Run", "single races too"};
-        if (m.List(L("Cops in anderen Modi", "Cops in modes without"), S.copsMode, S.lang == 1 ? kDe : kEn, 3,
+        if (m.List(L("Cops in anderen Modi", "Cops in other modes"), S.copsMode, S.lang == 1 ? kDe : kEn, 3,
                    L("Das Spiel stellt dann beim Rennstart seine normale Polizei bereit: 6 Streifen und 2 Wagen für Sperren, mit Radar, Verfolgungen und Funk. Gilt ab dem nächsten Rennstart. In Einzelrennen fahren dafür höchstens 5 Gegner mit, wie in jedem Rennen mit Polizei.",
                      "The game then sets up its normal police at race start: 6 patrol cars and 2 for roadblocks, with radar, pursuits and radio. Applies from the next race start. Single races then have at most 5 opponents, like every race with police.")))
+            SaveSettings();
+        if (m.Toggle(L("Große Polizei (12 Wagen)", "Large force (12 cars)"), S.copsBig,
+                     L("Statt höchstens 8 stellt das Spiel 12 Polizeiwagen bereit: 8 Streifen und 4 für Sperren, mehr kann seine Einsatzleitung nicht verwalten. Gilt in der Probefahrt und in Einzelrennen mit Polizei ab dem nächsten Rennstart. Neu und noch nicht erprobt.",
+                       "The game then provides 12 police cars instead of 8 at most: 8 patrol cars and 4 for roadblocks, the most its dispatcher can handle. Applies in Free Run and in single races with police from the next race start. New and not tried out yet.")))
             SaveSettings();
     }
     m.Section(L("EINSATZ", "DISPATCH"));
@@ -4488,8 +4501,8 @@ void CopsPage(Menu& m) {
         m.Notify(L("Alles auf Anschlag!", "Everything at once!"));
     }
     game::CopPool pool = game::GetCopPool();
-    const char* poolDesc = L("Frei / vorhanden. Das Spiel erzeugt alle Polizeifahrzeuge beim Rennstart. Stehen hier Nullen, schalte eine Seite höher „Cops in anderen Modi“ ein und starte neu. Sperr-Cops fahren nach ihrer Sperre meist in der Verfolgung mit.",
-                             "Free / total. The game creates every police unit at race start. If these are zero, switch on \"Cops in modes without\" one page up and start again. Roadblock cops usually join the pursuit after their roadblock.");
+    const char* poolDesc = L("Frei / vorhanden. Das Spiel erzeugt alle Polizeifahrzeuge beim Rennstart: höchstens 8, und mit dir und den Gegnern zusammen höchstens 12. Zwei davon sind Sperr-Cops. Allein sind es also 6 + 2, mit fünf Gegnern 4 + 2. Stehen hier Nullen, schalte eine Seite höher „Cops in anderen Modi“ ein und starte neu. Sperr-Cops fahren nach ihrer Sperre meist in der Verfolgung mit.",
+                             "Free / total. The game creates every police unit at race start: 8 at most, and 12 at most together with you and the opponents. Two of them are roadblock cops. So it is 6 + 2 when you are alone and 4 + 2 with five opponents. If these are zero, switch on \"Cops in other modes\" one page up and start again. Roadblock cops usually join the pursuit after their roadblock.");
     m.Info(L("Freie Cops", "Free cops"), F("%d / %d", pool.copsFree, pool.cops).c_str(), poolDesc);
     m.Info(L("Freie Sperr-Cops", "Free roadblock cops"), F("%d / %d", pool.rbCopsFree, pool.rbCops).c_str(), poolDesc);
     m.Info(L("Freie Hubschrauber", "Free helicopters"), F("%d / %d", pool.helisFree, pool.helis).c_str(), poolDesc);
@@ -4894,7 +4907,7 @@ const ChaosFx kChaos[] = {
      [] { world::rain = g_chaosSave.rain; }},
     {"Schneesturm", "Blizzard", false, true,
      [] {
-         world::snow.on = true, world::snow.amount = 1.0f, world::snow.settle = 6.0f, world::snow.slip = 0.45f;
+         world::snow.on = true, world::snow.amount = 1.0f, world::snow.settle = 6.0f, world::snow.slip = 0.40f;
          world::storm.on = true, world::storm.every = 12.0f;
          world::snow.windDir = (float)(rand() % 360);
          return true;
@@ -5348,6 +5361,14 @@ void VehicleLightsSection(Menu& m) {
     }
 }
 
+// a share 0..1 shown and changed in steps of 5 %
+bool Percent(Menu& m, const char* label, float& v, int most, const char* desc = nullptr) {
+    int p = (int)(v * 100.0f + 0.5f);
+    if (!m.Int(label, p, 0, most, 5, "%d %%", desc)) return false;
+    v = p / 100.0f;
+    return true;
+}
+
 void RainPage(Menu& m) {
     m.Title(L("REGEN EINSTELLEN", "RAIN SETUP"));
     world::RainState rs = world::RainInfo();
@@ -5459,14 +5480,14 @@ void WeatherPage(Menu& m) {
     const char* presets[world::PRESET_COUNT];
     for (int i = 0; i < world::PRESET_COUNT; ++i) presets[i] = world::PresetName(i, de);
     if (m.List(L("Stimmung", "Mood"), preset, presets, world::PRESET_COUNT,
-               L("Fertige Mischungen aus Nebel, Licht und Scheinwerfern - nur mit den Mitteln des Spiels. In den Unterpunkten kannst du nachjustieren. Die Strecke hat ihr Licht in den Texturen: Licht und Sonne wirken auf Autos und Schatten, der Nebel auf alles.",
-                 "Ready-made mixes of fog, light and headlights - using only the game's own systems. Fine-tune them below. The track has its lighting baked into its textures: light and sun affect cars and shadows, fog affects everything.")))
+               L("Fertige Mischungen aus Nebel, Licht und Scheinwerfern - nur mit den Mitteln des Spiels. In den Unterpunkten kannst du nachjustieren.",
+                 "Ready-made mixes of fog, light and headlights - using only the game's own systems. Fine-tune them below.")))
         world::ApplyPreset(preset);
 
     m.Section(L("TAGESZEIT", "Time of day"));
     m.Toggle(L("Tageszeit-Lauf", "Day cycle"), world::day.on,
-             L("Eine Uhr fährt Licht und Nebel durch den Tag, die Sonne wandert und die Auto-Schatten drehen mit. Solange sie an ist, ruhen Stimmung, Nebel und Licht. Die Häuser haben ihr Tageslicht in den Texturen und ändern sich kaum.",
-                 "A clock drives light and fog through the day, the sun moves and the car shadows turn with it. While it is on, mood, fog and light settings rest. The buildings have daylight baked into their textures and hardly change."));
+             L("Eine Uhr fährt Licht und Nebel durch den Tag, die Sonne wandert und die Auto-Schatten drehen mit. Auch die Strecke wird abends rot und nachts dunkel. Solange die Uhr an ist, ruhen Stimmung, Nebel und Licht.",
+                 "A clock drives light and fog through the day, the sun moves and the car shadows turn with it. The track itself turns red in the evening and dark at night too. While the clock is on, mood, fog and light settings rest."));
     if (world::day.on) {
         int hh = (int)world::day.hour, mm = (int)((world::day.hour - hh) * 60.0f);
         m.Info(L("  Jetzt", "  Now"), F("%02d:%02d · %s", hh, mm, world::DayPhase(de)).c_str());
@@ -5476,6 +5497,15 @@ void WeatherPage(Menu& m) {
                 L("Spielzeit: Pause hält die Uhr an, Zeitlupe verlangsamt sie.", "Game time: pausing stops the clock, slow motion slows it down."));
         m.Toggle(L("  Scheinwerfer automatisch", "  Automatic headlights"), world::day.autoLights,
                  L("Alle Scheinwerfer an von der Dämmerung bis zum Morgen und im Gewitter - nur wenn du sie nicht selbst eingestellt hast.", "All headlights on from dusk to dawn and in a storm - only if you have not set them yourself."));
+    }
+    m.Section(L("STRECKENLICHT", "TRACK LIGHT"));
+    {
+        bool ch = m.Toggle(L("Strecke folgt Uhrzeit und Wetter", "Track follows time and weather"), world::trackLight.on,
+                           L("Sonne und Schatten sind fest in die Farben der Strecke gemalt. Das Menü rechnet diese Farben im Speicher um: nachts dunkel und bläulich, abends warm, bei Regen und Schnee ohne Sonnenflecken. Aus = die Strecke bleibt immer sonnig.",
+                             "Sun and shade are painted into the colours of the track. The menu changes these colours in memory: dark and bluish at night, warm in the evening, no sunny patches in rain and snow. Off = the track always stays sunny."));
+        if (world::trackLight.on)
+            ch |= Percent(m, L("  Wie stark", "  How much"), world::trackLight.amount, 150, L("100 % ist abgestimmt. Weniger = die Nacht bleibt heller, mehr = dunkler.", "100 % is the tuned look. Less = the night stays brighter, more = darker."));
+        if (ch) SaveSettings();
     }
     m.Section(L("REGEN", "RAIN"));
     m.Toggle(L("Regen", "Rain"), world::rain.on,
@@ -5495,9 +5525,10 @@ void WeatherPage(Menu& m) {
         ch |= m.Toggle(L("  Reifen-Gischt", "  Tyre spray"), world::rain.spray,
                        L("Das Spiel hat einen eigenen Belag \"nasser Asphalt\" (wie Wasser: Gischt hinter jedem Rad ab 8 km/h). Bei Regen leihen sich Asphalt, Beton, Holz, Pflaster und Metall seine Gischt - für alle Autos. Im Gewitter stärker, in Tunneln trocken.",
                          "The game has its own \"wet road\" surface (like water: spray behind every wheel from 8 km/h). In the rain asphalt, concrete, wood, cobbles and metal borrow its spray - for all cars. Stronger in a storm, dry in tunnels."));
-        ch |= m.Float(L("  Nässe: weniger Haftung", "  Wet: less grip"), world::rain.wetGrip, 0.0f, 0.6f, 0.05f, "%.2f",
-                      L("Wie viel von der geringeren Haftung des nassen Asphalts die Straße übernimmt (1 wäre halbe Haftung). 0.15 = rund 8 % weniger, im Gewitter 11 %. Gilt für alle Autos, auch die KI. Das Replay fährt mit genau der Haftung der Aufnahme, auch wenn du den Regen inzwischen umgestellt hast.",
-                        "How much of the wet road's lower grip the road takes on (1 would be half the grip). 0.15 = about 8 % less, 11 % in a storm. For all cars, the AI too. A replay drives on exactly the grip of its recording, even if you changed the rain since."));
+        ch |= Percent(m, L("  Nässe: weniger Haftung", "  Wet: less grip"), world::rain.wetGrip, 60,
+                      L("So viel Haftung verlieren deine Reifen auf nasser Straße, bei jedem Tempo: in Kurven, beim Gasgeben und beim Bremsen. Gewitter: 1,4-mal so viel. Neben der Straße und für KI-Autos die Hälfte.",
+                        "How much grip your tyres lose on a wet road, at any speed: in corners, when accelerating and when braking. Thunderstorm: 1.4 times as much. Off the road and for AI cars half of it."));
+        if (rs.grip < 0.0f) m.Info(L("    ", "    "), L("Haftung nicht verfügbar (Log)", "grip not available (log)"));
         if (rs.surfOk < 0) m.Info(L("    ", "    "), L("Belag-Tabelle unerwartet - aus (Log)", "surface table unexpected - off (log)"));
         ch |= m.Toggle(L("  Regenrauschen", "  Rain noise"), world::rain.noise,
                        L("Einen Regen-Ton hat das Spiel nicht. Das Rauschen ist ein Wasser-Klang der Strecke selbst (Alpine: Staudamm, Tropics: Wasserfall, Parkland: Fluss, Mediterranean: Wellen), als Klang-Punkt direkt über der Kamera - überall hörbar, solange es regnet.",
@@ -5517,11 +5548,11 @@ void WeatherPage(Menu& m) {
         ch |= m.Float(L("  Wind", "  Wind"), s.wind, 0.0f, 20.0f, 0.5f, "%.1f m/s", L("Ein Gewitter legt 9 m/s drauf.", "A storm adds 9 m/s."));
         if (s.wind > 0.0f || world::storm.on) ch |= m.Float(L("  Windrichtung", "  Wind direction"), s.windDir, 0.0f, 359.0f, 15.0f, "%.0f°");
         ch |= m.Toggle(L("  Schnee bleibt liegen", "  Snow settles"), s.ground,
-                       L("Schneetexturen hat das Spiel nicht. Das Menü färbt die Texturen der Strecke im Speicher weiß: Wiesen, Erde, Dächer, Felsen, Bäume und etwas Straße. Die Spieldateien bleiben unberührt.",
-                         "The game has no snow textures. The menu turns the track's own textures white in memory: grass, earth, roofs, rock, trees and some of the road. The game files are not touched."));
-        ch |= m.Float(L("  Glätte", "  Slippery"), s.slip, 0.0f, 1.0f, 0.05f, "%.2f",
-                      L("Wie viel vom Schnee-Belag des Spiels die Strecke übernimmt. 0.30 = rund ein Viertel weniger Haftung, 1 = nur noch ein Zehntel. Gilt für alle Autos, auch die KI. Das Replay fährt mit der Haftung der Aufnahme.",
-                        "How much of the game's snow surface the track takes on. 0.30 = about a quarter less grip, 1 = only a tenth left. For all cars, the AI too. A replay drives on the grip of its recording."));
+                       L("Schneetexturen hat das Spiel nicht. Das Menü färbt die Texturen der Strecke im Speicher weiß und nimmt ihrem gemalten Licht die Farbe: Wiesen, Erde, Dächer, Felsen, Bäume und etwas Straße. Die Spieldateien bleiben unberührt.",
+                         "The game has no snow textures. The menu turns the track's own textures white in memory and takes the colour out of its painted light: grass, earth, roofs, rock, trees and some of the road. The game files are not touched."));
+        ch |= Percent(m, L("  Glätte: weniger Haftung", "  Slippery: less grip"), s.slip, 60,
+                      L("So viel Haftung verlieren deine Reifen auf Schnee, bei jedem Tempo: in Kurven, beim Gasgeben und beim Bremsen. Ab etwa 40 % wird es richtig rutschig. KI-Autos verlieren die Hälfte.",
+                        "How much grip your tyres lose on snow, at any speed: in corners, when accelerating and when braking. From about 40 % on it gets really slippery. AI cars lose half of it."));
         ch |= m.Toggle(L("  Schneefahne an den Rädern", "  Snow behind the wheels"), s.spray);
         ch |= m.Toggle(L("  Heller, grauer Himmel", "  Bright grey sky"), s.grey);
         if (ch) SaveSettings();
@@ -5571,13 +5602,15 @@ void WeatherPage(Menu& m) {
 
     m.Section(L("LICHT & SONNE", "LIGHT & SUN"));
     if (m.Toggle(L("Licht anpassen", "Custom light"), world::light.on,
-                 L("Umgebungslicht, Sonnenfarbe und Sonnenrichtung des Levels (WorldLightManager). Wirkt auf Autos und ihre Schatten - die Strecke selbst hat ihr Licht in den Texturen.",
-                   "The level's ambient light, sun colour and sun direction (WorldLightManager). Affects cars and their shadows - the track has its lighting baked into its textures.")) &&
+                 L("Umgebungslicht, Sonnenfarbe und Sonnenrichtung für Autos und ihre Schatten, dazu Helligkeit und Farbe der Strecke.",
+                   "Ambient light, sun colour and sun direction for the cars and their shadows, plus brightness and colour of the track.")) &&
         world::light.on)
         world::SeedLight();
     if (world::light.on) {
         const char* tints[world::TINT_COUNT];
         for (int i = 0; i < world::TINT_COUNT; ++i) tints[i] = world::TintName(i, de);
+        m.Float(L("Strecke", "Track"), world::light.track, 0.1f, 1.5f, 0.05f, "x%.2f", L("Helligkeit der Strecke selbst.", "Brightness of the track itself."));
+        m.List(L("Farbe Strecke", "Track colour"), world::light.trackTint, tints, world::TINT_COUNT);
         m.Float(L("Umgebungslicht", "Ambient light"), world::light.ambient, 0.0f, 2.0f, 0.05f, "x%.2f");
         m.List(L("Farbe Umgebung", "Ambient colour"), world::light.ambientTint, tints, world::TINT_COUNT);
         m.Float(L("Sonnenlicht", "Sunlight"), world::light.sun, 0.0f, 2.0f, 0.05f, "x%.2f");
@@ -6348,6 +6381,7 @@ void Init(const char* iniPath) {
     input::SetAutopilotKey(S.apVk);
     ap::Install();
     world::Install();
+    game::SetCopsEverywhere(S.copsMode, S.copsBig);  // early: the memory for cars is reserved when the game starts
     replay::Install();
     phys::Install();
     if (g_chassisFixIni) phys::SetChassisFix(true);
@@ -6498,6 +6532,7 @@ void OnFrame(IDirect3DDevice8* dev) {
 void OnLostDevice() {
     g_r.OnLostDevice();
     overlay3d::OnLostDevice();
+    world::DeviceReset();
 }
 
 // A car whose physics ini was missing has RedLine (car+0x294) = 0; the engine sound computes
@@ -6589,7 +6624,7 @@ void RaceFlowFrame() {
     game::SetPatch(game::PATCH_NOLAPS, g_freeRoam);
     game::SetPatch(game::PATCH_NOBUST, g_noBust);
     game::SetBustLimit(g_freeRoam && st.ok);
-    game::SetCopsEverywhere(S.copsMode);
+    game::SetCopsEverywhere(S.copsMode, S.copsBig);
 }
 
 void OnRaceInit() {

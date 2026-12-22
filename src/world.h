@@ -22,6 +22,8 @@ struct LightCfg {
     float sun = 1.0f;      // scales the level's sun colour
     int sunTint = TINT_NEUTRAL;
     float azimuth = 0.0f, elevation = 45.0f;  // degrees, sun direction (seeded from the level)
+    float track = 1.0f;    // brightness of the track itself (its baked light, bakedlight.cpp)
+    int trackTint = TINT_NEUTRAL;
 };
 
 struct VisCfg {
@@ -53,6 +55,7 @@ struct VisCfg {
     bool freezeReflections = false;  // skip the dynamic environment update 0x53E7E0 (call 0x4D7985): the cars keep the last picture
     bool sunGlow = false;            // experiment: draw the sun with the game's own, never called SunGlow::Draw 0x437010
 };
+void DeviceReset();                  // the game fills its vertex buffers anew
 bool SunInfo(uintptr_t* sun);        // the level has a sun object (Track+0xA4)
 
 // traffic (RE-7 report F.2-F.4)
@@ -146,7 +149,7 @@ struct RainCfg {  // defaults = the look tuned in the test of 21.12. (v0.34.1)
     // wet road: the hard surfaces borrow from the game's own wet-road surface (kSurface_WetPaved) while it rains
     bool spray = true;       // water spray behind every wheel (the game's puddle spray)
     float sprayAmt = 0.6f;   // 1 = as strong as the game's own wet road; a storm adds 60 %
-    float wetGrip = 0.15f;   // share of the wet road's lower grip (0 = none, 1 = all of it: half the grip); storm +50 %
+    float wetGrip = 0.15f;   // cornering grip lost on wet roads (0..0.6; half of it off the road and for AI cars); storm x1.4
     bool noise = true;       // rain noise: the track's own water loop (river / dam / waterfall / waves) at the camera
     int noiseSfx = -1;       // -1 = chosen per track, else a sample number of the track's sound points
     float noiseVol = 0.45f;  // 0..1
@@ -154,8 +157,8 @@ struct RainCfg {  // defaults = the look tuned in the test of 21.12. (v0.34.1)
     int noisePitch = 44;     // 16..100 (the game: 64 in tunnels, 44..84 gusting on bridges)
 };
 // Snow (v0.35). The flakes fall through the rain's engine as the game's round particles (streaks only when you drive fast).
-// What the developers left behind is used where it exists: the surface kSurface_SNOW (grip 0.10 / 0.08) and the particle
-// record emitter_snow, which is in particle.mpb but missing in the loader's list. The white ground is snowcover.cpp.
+// What the developers left behind is used where it exists: the particle record emitter_snow, which is in particle.mpb but
+// missing in the loader's list. The white ground is snowcover.cpp, the light on it bakedlight.cpp.
 struct SnowCfg {
     bool on = false;
     float amount = 0.7f;     // share of maxFlakes
@@ -174,11 +177,17 @@ struct SnowCfg {
     float road = 0.45f;      // share of that on the road
     float trees = 0.8f;      // on trees and rock
     float settle = 40.0f;    // seconds until everything is white (0 = at once); a race that starts in snow is white already
-    float slip = 0.30f;      // share of the snow surface's low grip (0 none .. 1 all of it: a tenth of the grip)
+    float slip = 0.30f;      // cornering grip lost on snow (0..0.6; AI cars half of it)
     bool spray = true;       // snow behind the wheels
     float sprayAmt = 0.8f;
     bool noise = true;       // the game's wind loop, quietly
 };
+// The track's own light follows the time of day and the weather (v0.36): bakedlight.cpp, painted shadows: snowcover.cpp
+struct TrackLightCfg {
+    bool on = true;
+    float amount = 1.0f;  // 0..1.5
+};
+extern TrackLightCfg trackLight;
 extern DayCfg day;
 extern StormCfg storm;
 extern RainCfg rain;
