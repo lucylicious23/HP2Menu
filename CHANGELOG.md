@@ -11,9 +11,15 @@ New:
 
 Changed:
 
-- Rain and snow now take a real share of the tyres' grip at every speed: 15 % in rain and 30 % in snow by default. In 0.35 it was only 1 to 5 % in corners.
+- Rain and snow now take a real share of the tyres' grip at every speed: 15 % in rain and 20 % in snow by default. In 0.35 it was only 1 to 5 % in corners.
 - Snow: the painted light and the trees lose their colour as well, so the snow no longer looks bleached and no tree stays yellow or turns pink.
 - The snow spray behind the wheels is made of thrown grains and a low cloud instead of steam-like puffs.
+
+Known issues:
+
+- An arrest in Free Run with the police switched on leaves the car stuck behind the cinema bars. Restart the race from the pause menu.
+- On snow and wet roads braking loses more grip than the setting says.
+- The large police force has not been tried in the game yet.
 
 ## 0.35
 

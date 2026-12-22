@@ -7,8 +7,8 @@ if "%~1"=="" (
     exit /b 1
 )
 cd /d "%~dp0"
-findstr /c:"\"v%~1\"" src\menu.cpp >nul || (
-    echo src\menu.cpp does not show version v%~1 in the menu footer. Update it first.
+findstr /c:"HP2MENU_VERSION \"%~1\"" src\version.h >nul || (
+    echo src\version.h does not say %~1. Update it first.
     exit /b 1
 )
 

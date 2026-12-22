@@ -8,11 +8,11 @@ Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`
 
 Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
 
-`release.bat 0.36` builds the plugin and packs `release\HP2Menu-0.36.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that the menu footer in `src\menu.cpp` shows the same version. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+`release.bat 0.36` builds the plugin and packs `release\HP2Menu-0.36.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that `src\version.h` holds the same version; the menu footer and the log take it from there. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
 
 ### Publishing a release
 
-Pushing a tag such as `v0.36` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if the menu footer shows another one.
+Pushing a tag such as `v0.36` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if `src\version.h` holds another one.
 
 ```
 git tag v0.36

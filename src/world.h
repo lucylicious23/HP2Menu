@@ -177,7 +177,7 @@ struct SnowCfg {
     float road = 0.45f;      // share of that on the road
     float trees = 0.8f;      // on trees and rock
     float settle = 40.0f;    // seconds until everything is white (0 = at once); a race that starts in snow is white already
-    float slip = 0.30f;      // cornering grip lost on snow (0..0.6; AI cars half of it)
+    float slip = 0.20f;      // grip lost on snow (0..0.6; AI cars half of it)
     bool spray = true;       // snow behind the wheels
     float sprayAmt = 0.8f;
     bool noise = true;       // the game's wind loop, quietly

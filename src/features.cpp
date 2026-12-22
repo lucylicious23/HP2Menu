@@ -253,6 +253,8 @@ void LoadSettings() {
         s.art = WI("Texture", s.art, 0, 20), s.grey = WI("GreySky", s.grey, 0, 1) != 0, s.ground = WI("Ground", s.ground, 0, 1) != 0;
         s.cover = WF("Cover", s.cover, 0.1f, 1.0f), s.road = WF("Road", s.road, 0.0f, 1.0f), s.trees = WF("Trees", s.trees, 0.0f, 1.0f);
         s.settle = WF("SettleSeconds", s.settle, 0.0f, 300.0f), s.slip = WF("Slippery", s.slip, 0.0f, 0.6f);
+        // 0.30 was the default until the v0.36 test: braking hardly worked with it
+        if (C("Revision", 0) < 24 && s.slip > 0.295f && s.slip < 0.305f) s.slip = world::SnowCfg().slip;
         s.spray = WI("Spray", s.spray, 0, 1) != 0, s.sprayAmt = WF("SprayAmount", s.sprayAmt, 0.0f, 2.0f), s.noise = WI("WindNoise", s.noise, 0, 1) != 0;
     }
     auto PF =[](const char* k, float d, float lo, float hi) {
@@ -363,7 +365,7 @@ void SaveSettings() {
     CI("ShotTypes", types);
     CI("ShotTypesCount", cinema::SHOT_COUNT);
     CI("FocusOthers", c.focusOthers);
-    CI("Revision", 23);
+    CI("Revision", 24);
     IniPut("Physics", "ChassisFix", phys::ChassisFix() ? "1" : "0");
     IniPut("Audio", "EngineFix", audio::engine.fix ? "1" : "0");
     IniPut("Audio", "MutePoliceRadio", audio::mutePoliceRadio ? "1" : "0");
@@ -5551,8 +5553,8 @@ void WeatherPage(Menu& m) {
                        L("Schneetexturen hat das Spiel nicht. Das Menü färbt die Texturen der Strecke im Speicher weiß und nimmt ihrem gemalten Licht die Farbe: Wiesen, Erde, Dächer, Felsen, Bäume und etwas Straße. Die Spieldateien bleiben unberührt.",
                          "The game has no snow textures. The menu turns the track's own textures white in memory and takes the colour out of its painted light: grass, earth, roofs, rock, trees and some of the road. The game files are not touched."));
         ch |= Percent(m, L("  Glätte: weniger Haftung", "  Slippery: less grip"), s.slip, 60,
-                      L("So viel Haftung verlieren deine Reifen auf Schnee, bei jedem Tempo: in Kurven, beim Gasgeben und beim Bremsen. Ab etwa 40 % wird es richtig rutschig. KI-Autos verlieren die Hälfte.",
-                        "How much grip your tyres lose on snow, at any speed: in corners, when accelerating and when braking. From about 40 % on it gets really slippery. AI cars lose half of it."));
+                      L("So viel Haftung verlieren deine Reifen auf Schnee, bei jedem Tempo: in Kurven, beim Gasgeben und beim Bremsen. Ab etwa 30 % wird es richtig rutschig. KI-Autos verlieren die Hälfte.",
+                        "How much grip your tyres lose on snow, at any speed: in corners, when accelerating and when braking. From about 30 % on it gets really slippery. AI cars lose half of it."));
         ch |= m.Toggle(L("  Schneefahne an den Rädern", "  Snow behind the wheels"), s.spray);
         ch |= m.Toggle(L("  Heller, grauer Himmel", "  Bright grey sky"), s.grey);
         if (ch) SaveSettings();

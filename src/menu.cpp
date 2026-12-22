@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "version.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdarg>
@@ -545,7 +546,7 @@ void Menu::Draw(Renderer& r, double now, float dt) {
     bool canUp = lv.scroll > 0, canDown = lv.scroll + visible < n;
     r.Tri(cx - aw, cy - 2 * s, cx + aw, cy - 2 * s, cx, cy - 2 * s - ah, C(canUp ? RGBA(255, 255, 255) : RGBA(90, 90, 90)));
     r.Tri(cx - aw, cy + 2 * s, cx, cy + 2 * s + ah, cx + aw, cy + 2 * s, C(canDown ? RGBA(255, 255, 255) : RGBA(90, 90, 90)));
-    r.Text(x + W - pad, y + (footH - sh) * 0.5f, FONT_SMALL, "v0.36", C(RGBA(120, 120, 120)), ALIGN_RIGHT);
+    r.Text(x + W - pad, y + (footH - sh) * 0.5f, FONT_SMALL, "v" HP2MENU_VERSION, C(RGBA(120, 120, 120)), ALIGN_RIGHT);
     y += footH;
 
     // --- description ---

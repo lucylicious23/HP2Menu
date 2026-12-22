@@ -4,6 +4,7 @@
 #include "game.h"
 #include "hooks.h"
 #include "util.h"
+#include "version.h"
 #include <cstdio>
 #include <cstring>
 
@@ -20,7 +21,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     sprintf_s(iniPath, "%s.ini", base);
 
     util::LogInit(logPath);
-    util::Log("HP2Menu v0.35 geladen (%s)", base);
+    util::Log("HP2Menu v" HP2MENU_VERSION " geladen (%s)", base);
     game::CheckExe();
     features::Init(iniPath);
 
