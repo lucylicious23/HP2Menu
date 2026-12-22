@@ -89,7 +89,7 @@ Applies from the next race started from the main menu.
 
 | Feature | Status |
 |---|---|
-| Photo mode on F7: free camera, HUD off, cinema bars on and time stopped with one key. Leaving it restores what was set before. H, B and T switch the HUD, the bars and the time while you fly. What it switches on can be set, and F7 can be set to start only the free camera. | Untested |
+| Photo mode on F7: free camera, HUD off, cinema bars on and time stopped with one key. Leaving it restores what was set before. H, B and T switch the HUD, the bars and the time while you fly. What it switches on can be set, and F7 can be set to start only the free camera. | Tested |
 | Free camera alone, from the menu: speed, field of view, roll, near clip, place your car at the camera | Tested |
 | Camera view from the police helicopter | Untested |
 | Five saved camera positions | Tested |
@@ -138,8 +138,8 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Arrests: normal, bar fills without an arrest, or impossible | Tested |
 | Spike strips and helicopter barrels off | Partly tested |
 | Start a pursuit, call backup, roadblock or helicopter | Tested |
-| Helicopter without a pursuit and without police in the race, for example in Free Run. It stays until you send it away. Only on tracks that have one. | Untested |
-| Police in Free Run and in single races without police: from the next race start, the game prepares its normal police of six patrol cars and two roadblock cars. At most five opponents then take part, as in every race with police. | Untested |
+| Helicopter without a pursuit and without police in the race, for example in Free Run. It stays until you send it away. Only on tracks that have one. | Tested. It follows you in reverse too. While your car stands still it can drop its barrels on the same spot again and again. |
+| Police in Free Run and in single races without police: from the next race start, the game prepares its normal police of six patrol cars and two roadblock cars. At most five opponents then take part, as in every race with police. | Tested |
 | Everything at maximum: all cops, roadblocks and the helicopter at once | Tested |
 | Freeze cops, endless pursuit, fixed pursuit level, cops always win, escape or get arrested instantly | Tested |
 | Police parameters from `racetune` live | Tested |
@@ -193,12 +193,12 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Rain from the game's own particle engine: drops in a box around the active camera, streaks that follow the camera motion, no rain in tunnels | Tested |
 | Drops on the lens, using the game's own screen-splatter effect, which no effect in the shipped data uses | Tested |
 | Wet road: tyre spray borrowed from the game's own unused "wet asphalt" surface, for all cars | Tested |
-| Wet road: slightly lower grip from the same surface (about 8 %, 11 % in a storm) | Tested. The effect itself seems to be a little weak though. |
+| Wet road: slightly lower grip from the same surface | Partly tested. The grip values change, but it is hardly noticeable at speed: calculated 1 to 2 % less cornering grip. |
 | Rain noise from the track's own water sounds (dam, waterfall, river, waves) | Untested |
-| Snowfall from the game's particle engine around the active camera, with wind; together with the thunderstorm it becomes a blizzard | Untested |
-| Snow that settles: the track's own ground, road, rock and tree textures turn white step by step, and thaw again. The game has no snow textures, so the menu recolours the loaded ones in memory. | Untested in the game. Checked outside it with the texture files of all four areas. |
-| Slippery snow: grip moves towards the game's own snow surface (0.10 instead of full grip), for all cars; adjustable | Untested |
-| Snow spray behind the wheels with `emitter_snow`, a finished particle effect in the game's files that the game never loads | Untested |
+| Snowfall from the game's particle engine around the active camera, with wind; together with the thunderstorm it becomes a blizzard | Tested |
+| Snow that settles: the track's own ground, road, rock and tree textures turn white step by step, and thaw again. The game has no snow textures, so the menu recolours the loaded ones in memory. | Partly tested. It works, but the light baked into the tracks still tints the snow, so it can look bleached, and some trees stay colourful or turn pink. |
+| Slippery snow: grip moves towards the game's own snow surface (0.10 instead of full grip), for all cars; adjustable | Partly tested. Hardly noticeable at speed: calculated about 5 % less cornering grip. |
+| Snow spray behind the wheels with `emitter_snow`, a finished particle effect in the game's files that the game never loads | Tested. It looks more like steam than snow. |
 | Particle pool raised from 450 to 4,096 entries, so rain, smoke and sparks do not run out in busy races (up to 1,500 drops) | Tested |
 | Wet grip stays the same in replays | Partly tested. The replay applies the grip of the recording, but a replay with rain still stopped early; the cause is open. |
 
@@ -230,7 +230,7 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Feature | Status |
 |---|---|
 | Language (English, German), colours, size, sections as submenus | Tested |
-| Long texts shrink, wrap or scroll instead of running out of the menu or into each other | Untested in the game. Checked on all menu pages outside it. |
+| Long texts shrink, wrap or scroll instead of running out of the menu or into each other | Tested |
 | Skip the intro movie at the main menu | Partly tested. The movie is skipped, but the front end still restarts briefly. |
 | Info overlay: pursuit countdown, active cheats | Tested |
 | Telemetry panel: car from above with damage per zone and flat tyres, speed, gear, revs, slip angle, g-g diagram | Tested |

@@ -44,8 +44,8 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 |---|---|
 | Cinema camera | Works, but can clip into rock and tunnel ceilings, which have no collision in the game data. |
 | Replays recorded with a controller | Can stop near the start because the playback no longer matches the recording. |
-| Wet road | Tyre spray and the lower grip work, but the grip effect is weak. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
-| Snow, photo mode, police in Free Run | New in 0.35. Built, but not tried in the game yet. |
+| Wet and snowy roads | Spray works, but the lower grip is hardly noticeable. The cause is found: at speed the tyres never reach the lowered limit. Rain noise still needs testing. Replays with rain can stop early; the cause is open. |
+| Snow | Falls and settles, but the light baked into the tracks tints it. Some trees stay colourful or turn pink. |
 | Drive on two wheels | The car tips, but cannot really be driven. |
 | Free roam on sprint tracks | Opponents keep driving against you after the finish line. |
 | Traffic density | Has little visible effect, because the game only uses a small traffic pool. |
