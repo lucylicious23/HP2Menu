@@ -494,9 +494,9 @@ int PunctureTyres(uintptr_t car, unsigned mask, bool note) {
     return n;
 }
 
-bool RepairTyres(uintptr_t car) {
+bool RepairTyres(uintptr_t car, bool note) {
     if (!g_ok || !IsCar(car)) return false;
-    replay::Note(replay::CH_TYRES);
+    if (note) replay::Note(replay::CH_TYRES);
     typedef void(__fastcall * ClearFn)(uintptr_t mask);
     __try { ((ClearFn)kTyreRepair)(car + CAR_FLATTIRES); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return true;

@@ -8,15 +8,15 @@ Run `build.bat` in the repository root. It finds Visual Studio through `vswhere`
 
 Set `HP2_GAME_DIR` to the game folder to have the script copy the plugin into `scripts`. It refuses while `NFSHP2.exe` is running, because Windows locks a loaded plugin.
 
-`release.bat 0.37` builds the plugin and packs `release\HP2Menu-0.37.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that `src\version.h` holds the same version; the menu footer and the log take it from there. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
+`release.bat 0.38` builds the plugin and packs `release\HP2Menu-0.38.zip` with `scripts\HP2Menu.asi`, `scripts\HP2Menu.ini`, a read-me and the license. It checks first that `src\version.h` holds the same version; the menu footer and the log take it from there. `dist\HP2Menu.ini` holds the shipped defaults; keep its values in step with the defaults in the code.
 
 ### Publishing a release
 
-Pushing a tag such as `v0.37` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if `src\version.h` holds another one.
+Pushing a tag such as `v0.38` publishes the release. GitHub builds the plugin from that commit (`.github/workflows/release.yml`), checks the package and uploads the ZIP. The text comes from the version's section in `CHANGELOG.md` and from `.github/release-notes.md`. The run stops if the changelog has no section for the version or if `src\version.h` holds another one.
 
 ```
-git tag v0.37
-git push origin v0.37
+git tag v0.38
+git push origin v0.38
 ```
 
 ### Checking the menu pages without the game
@@ -63,7 +63,8 @@ All in `src`.
 | `world.cpp` | World look: fog, light, sun, visibility, particles, time of day, storm, rain, wet road, snow |
 | `snowcover.cpp`, `snowcover_tables.h` | Snow cover: turns the track's own textures white in memory and restores them; the tables list which textures are ground, road, rock, trees and painted shadows |
 | `bakedlight.cpp` | Track light: rewrites the vertex colours of the track right before a part is drawn, for night, weather and snow |
-| `roadlight.cpp` | Light of headlights and light bars on the track: collects the track parts of a frame and draws the lit ones again, added on top, with projected lamp pictures |
+| `roadlight.cpp` | Light of headlights and light bars on the track: draws a lit part of the track again right after the game has drawn it, added on top, with the same buffers and textures and projected lamp pictures |
+| `carlamps.cpp`, `carlamps_table.h` | Headlights, tail lights and brake lights for every car, drawn with the game's own lamp function; the table holds the place of the lamps on all 41 models |
 | `copwreck.cpp` | Wreckable cops: damage per police car, leaving the pursuit, radio lines |
 | `spikes.cpp` | Free spike strips and the helicopter that drops them |
 | `audio.cpp` | Music player, volume, engine sound, police radio, speech jukebox |

@@ -32,8 +32,8 @@ struct VisCfg {
     int shadows = 0;     // 0 game, 1 off, 2 ground splat only
     int sunSprite = 0;   // 0 game, 1 on, 2 off  (LOD sun.doRender)
     int headlights = 0;  // 0 game (off), 1 your car, 2 all cars
-    bool headlightsBones = true;  // also cars whose model has the headlight bones but whose vehicle.ini has no [headlights]
-    float headSize = 2.5f;        // glow size factor while the menu switches headlights on
+    bool tailLights = true;       // red tail lights together with the headlights, and brake lights on the traffic (it has none in the game)
+    float headSize = 2.5f;        // headlight size, 1 = the 0.2 m of the game's light data
     bool headFull = true;         // full opacity for headlight glows
     bool hornFlash = true;        // PS2-style: the horn flashes your headlights
     int coplights = 0;   // 0 game (siren), 1 all cop cars, 2 your car

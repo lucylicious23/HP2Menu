@@ -15,6 +15,7 @@ Result Behind(uintptr_t car);  // right behind it
 int Laid();                    // strips of ours on the road
 int Free();                    // strips the game still has, -1 = no race
 void Clear();
+bool TakeNews();               // one message for the screen: the helicopter has just thrown one in front of you
 
 bool Install();     // the call that lets the helicopter drop something
 void OnPostTick();  // simulation thread, after each step

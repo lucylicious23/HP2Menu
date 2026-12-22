@@ -24,6 +24,7 @@ constexpr uintptr_t kCopsWin = 0x70305C;         // byte g_chase_forceCopsWin: a
 
 constexpr int ENT_WAIT_FROM = 0x174, ENT_WAIT_TICKS = 0x178, ENT_MODE = 0x194;
 constexpr int MODE_STOPPED = 4;
+constexpr int BODY_MASS = 0x20, BODY_HIT = 0x25C;
 constexpr int ON_DUTY = 5;   // COP_DUTY: in a pursuit
 constexpr int WRECK = 8;     // the game uses 0..7 and does nothing for anything else
 constexpr int kWreckTicks = 600;  // 10 s before the game may use the car again (and only out of your sight, 350 m)
@@ -36,6 +37,7 @@ typedef unsigned(__fastcall* QueueFn)(uintptr_t self, int, int, int, int, int, i
 bool g_installed = false, g_tried = false;
 bool g_noEscapeRadio = false;
 int g_news = -1, g_count = 0;
+int g_hitLog = 0;
 
 struct Slot {
     uintptr_t cop = 0;
@@ -43,6 +45,11 @@ struct Slot {
     bool byCar = false;     // the last hard hit came from another car
     bool forced = false;    // from the menu
     bool wreck = false;
+    int touched = -100000;  // when you last hit it
+    int hitTick = -100000;  // a crash lasts several steps: its hardest moment counts, once
+    float peak = 0.0f;
+    float at[3] = {};
+    bool seen = false;
 };
 constexpr int kSlots = 16;
 Slot g_slot[kSlots];
@@ -90,19 +97,47 @@ bool BeTheCop() {  // the player's own career modes: the suspects are the ones w
     return mode == 10 || mode == 4;
 }
 
-// Change of speed (m/s) in the hit; the game's own suspects use 2-30, 5-30 and 10-40 depending on the difficulty.
+uintptr_t CarOfBody(uintptr_t body) {
+    for (int i = 0, n = body ? game::CarCount() : 0; i < n; ++i) {
+        uintptr_t car = game::CarAt(i);
+        if (car && util::Ptr(car + game::CAR_BODY) == body) return car;
+    }
+    return 0;
+}
+
+// The record of a hit is part of the body (+0x25C). Its mass (+0x38) belongs to the pair: m1 m2 / (m1 + m2), so impulse / mass is
+// the speed at which the two met. Against a road sign that is the full speed of the car, although the car hardly feels it -
+// that is why the cops of v0.37 fell apart at every sign. What counts is how much speed the cop itself loses.
 void AddHit(Slot& s, const int* hit) {
-    static const float kMin[3] = {2.0f, 3.0f, 5.0f}, kFull[3] = {14.0f, 25.0f, 42.0f};
-    float mass = 0.0f, impulse = 0.0f;
+    static const float kMin[3] = {1.5f, 2.5f, 4.0f}, kFull[3] = {8.0f, 15.0f, 26.0f};  // m/s
+    constexpr int kPushed = 4 * 60;     // so long after your hit a crash is your work
+    constexpr float kOwnFault = 0.3f;   // crashes without you count this much, and only the hard ones
+    float impulse = 0.0f, up = 0.0f, mass = util::ReadOr<float>((uintptr_t)hit - BODY_HIT + BODY_MASS, 0.0f);
     memcpy(&impulse, hit + 1, 4);
-    memcpy(&mass, hit + 0xE, 4);
-    if (!(mass > 1.0f) || !std::isfinite(impulse)) return;
+    memcpy(&up, hit + 0x10, 4);
+    if (!(mass > 100.0f) || !std::isfinite(impulse)) return;
+    uintptr_t other = (uintptr_t)hit[0], car = CarOfBody(other);
+    if (!other && fabsf(up) > 0.7f) return;  // landing after a jump
+    int now = util::ReadOr<int>(game::kSimTick, 0), t = g_useTough < 0 ? 0 : g_useTough > 2 ? 2 : g_useTough;
     float dv = fabsf(impulse / mass);
-    int t = g_useTough < 0 ? 0 : g_useTough > 2 ? 2 : g_useTough;
-    if (!(dv > kMin[t])) return;
-    s.meter += (dv - kMin[t]) / (kFull[t] - kMin[t]);
-    s.byCar = hit[0] != 0 && hit[0xC] == 2;
+    bool you = car && car == game::PlayerCar();
+    if (you && dv > 0.7f) s.touched = now;
+    bool pushed = now - s.touched < kPushed;
+    float from = kMin[t] * (pushed ? 1.0f : 2.0f);
+    if (!(dv > from)) return;
+    float add = (dv - from) / (kFull[t] - kMin[t]) * (pushed ? 1.0f : kOwnFault);
+    if (now - s.hitTick > 30) s.peak = 0.0f;
+    s.hitTick = now;
+    if (add <= s.peak) return;
+    s.meter += add - s.peak;
+    s.peak = add;
+    s.byCar = car != 0;
     if (s.meter > 1.0f) s.meter = 1.0f;
+    if (g_hitLog < 60) {
+        ++g_hitLog;
+        util::Log("Cop-Schrott: %08X verliert %.1f m/s (%s%s), Schaden %.0f %%", (unsigned)s.cop, dv, you ? "du" : car ? "Auto" : other ? "Gegenstand" : "Wand",
+                  !you && pushed ? ", von dir gestoßen" : "", s.meter * 100.0f);
+    }
 }
 
 void __fastcall CollisionHook(uintptr_t cop, int, const int* hit) {
@@ -227,6 +262,19 @@ void TakeOut(Slot& s, uintptr_t chase) {
     }
 }
 
+// The game only ever repairs the tyres of racers. In the original no strip bursts the tyres of a cop, so there was no need; with
+// free strips (spikes.cpp) it is needed: the few cop cars are used again and again and came back with flat tyres.
+void FreshTyres(Slot& s) {
+    uintptr_t car = util::Ptr(s.cop + game::ENT_CAR);
+    float p[3];
+    if (!car || !game::CarPos(car, p)) return;
+    float x = p[0] - s.at[0], y = p[1] - s.at[1], z = p[2] - s.at[2];
+    bool moved = s.seen && x * x + y * y + z * z > 25.0f * 25.0f;  // no car drives 25 m in a sixtieth of a second: it was put elsewhere
+    if ((moved || !game::CarActive(car)) && game::FlatTyres(car)) game::RepairTyres(car, false);
+    memcpy(s.at, p, sizeof(p));
+    s.seen = true;
+}
+
 bool PatchSlot(uintptr_t slot, uintptr_t expect, void* hook) {
     if (util::ReadOr<uintptr_t>(slot, 0) != expect) return false;
     uintptr_t h = (uintptr_t)hook;
@@ -252,19 +300,23 @@ void OnPostTick() {
     if (!g_installed) return;
     if (!game::PlayerCar()) {
         for (Slot& s : g_slot) s = Slot();
-        g_count = 0, g_news = -1;
+        g_count = 0, g_news = -1, g_hitLog = 0;
         return;
     }
     if (!replay::Playing()) g_useOn = on, g_useTough = tough;
     static int lastTick = 0;
     int tick = util::ReadOr<int>(game::kSimTick, 0);
-    if (tick < lastTick) g_count = 0;  // a new race on the same track
+    if (tick < lastTick) {  // a new race on the same track
+        g_count = 0, g_hitLog = 0;
+        for (Slot& s : g_slot) s.touched = s.hitTick = -100000;
+    }
     lastTick = tick;
     for (int i = 0; i < kSlots; ++i) {
         Slot& s = g_slot[i];
         uintptr_t cop = CopAt(i);
         if (cop != s.cop) s = Slot(), s.cop = cop;
         if (!cop) continue;
+        FreshTyres(s);
         int st = State(cop);
         if (s.wreck) {
             if (st != WRECK) {  // the game has put the car back to work (or the race was restarted)

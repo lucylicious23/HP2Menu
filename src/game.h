@@ -287,7 +287,7 @@ bool SetCarPose(uintptr_t car, const float pos[3], const float right[3], const f
 bool GetAngularVelocity(uintptr_t car, float w[3]);
 bool SetAngularVelocity(uintptr_t car, const float w[3]);
 int PunctureTyres(uintptr_t car, unsigned mask, bool note = true);  // game's own puncture per wheel + tyre sound; returns newly flat wheels
-bool RepairTyres(uintptr_t car);
+bool RepairTyres(uintptr_t car, bool note = true);  // note = false: the simulation decided it, not the user
 unsigned FlatTyres(uintptr_t car);
 
 // other cars

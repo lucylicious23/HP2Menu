@@ -5,6 +5,8 @@
 #include "autopilot.h"
 #include "replay.h"
 #include "bakedlight.h"
+#include "carlamps.h"
+#include "copwreck.h"
 #include "roadlight.h"
 #include "snowcover.h"
 #include <windows.h>
@@ -43,7 +45,6 @@ Eff g_eff;
 // ---- addresses (world_render_report.md, original bytes checked against the exe) ----
 constexpr uintptr_t kFogApply   = 0x436640;  // FogSystem::Apply(sky, enabled) thiscall ret 8; entry 55 8B EC 8A 45 0C
 constexpr uintptr_t kGlowSet    = 0x431090;  // GlowController::SetGroup(group, enabled) thiscall ret 8
-constexpr uintptr_t kHeadCall   = 0x42C08A;  // call in 0x42C040: SetGroup(2 headlights, 0) - the game always passes "off"
 constexpr uintptr_t kCopCall    = 0x42C0D1;  // call in 0x42C040: SetGroup(1 cop lights, car+0x62B != 0)
 constexpr uintptr_t kVisCall    = 0x42B988;  // call in 0x42B940: VehicleModel::IsVisible(director) thiscall ret 4
 constexpr uintptr_t kVisFn      = 0x42BA50;
@@ -52,6 +53,7 @@ constexpr uintptr_t kNoParticles = 0x83A660; // int, the -noparticles switch (wo
 constexpr int G_WORLDLIGHT = 0x38, G_LOD = 0x8C, G_FOG = 0x80;
 constexpr int FOG_ARGB = 0x44, FOG_DENSITY = 0x5C, FOG_SKY = 0x60, FOG_QUALITY = 0x71;
 constexpr int MODEL_CAR = 0xF88, MODEL_GLOW = 0x50, GLOW_GROUPS = 0x48, GLOW_STRIDE = 0xA8, GROUP_COUNT = 0x14;
+constexpr int CAR_BRAKE = 0x648;  // Car: how hard it brakes, > 0 = brake lights (0x42C095)
 
 typedef void(__fastcall* FogApplyFn)(uintptr_t f, int edx, int sky, int enabled);
 typedef void(__fastcall* GlowSetFn)(uintptr_t h, int edx, int group, int enabled);
@@ -93,143 +95,18 @@ bool GroupUsable(uintptr_t h, int group) {
     return util::ReadOr<uint8_t>(g, 0) != 0 && util::ReadOr<int>(g + GROUP_COUNT, 0) > 0;
 }
 
-// The game loads a glow group from vehicle.ini ([headlights]); 8 more models carry the bones LIGHT_HEAD_LEFT1/RIGHT1
-// (global bone ids 22/23, table 0x692C20) but their ini says glow_num=0. Filling the group the way AttachGroup 0x430CF0
-// would makes their headlights work too. Skeleton = H+0x300: byte [skel+id] = bone exists, node [skel+0x30+id*8].
-constexpr int GLOW_DEFCOUNT = 0x44, GLOW_DEFS = 0x2E8, GLOW_INIT = 0x2EC, GLOW_SKEL = 0x300, GLOWDEF_STRIDE = 0xF8;
-constexpr int BONE_HEAD_L = 22, BONE_HEAD_R = 23;
-constexpr uintptr_t kBoneResolve = 0x42EFB0;  // Skeleton::ResolveBone thiscall(id) ret 4
-typedef void(__fastcall* BoneResolveFn)(uintptr_t skel, int edx, int id);
-
-uintptr_t g_triedH[64];
-int g_triedN = 0;
-
-bool ResolveBones(uintptr_t skel) {
-    __try {
-        for (int id = BONE_HEAD_L; id <= BONE_HEAD_R; ++id)
-            if (!util::ReadOr<uintptr_t>(skel + 0x30 + id * 8, 0)) ((BoneResolveFn)kBoneResolve)(skel, 0, id);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    return util::ReadOr<uintptr_t>(skel + 0x30 + BONE_HEAD_L * 8, 0) && util::ReadOr<uintptr_t>(skel + 0x30 + BONE_HEAD_R * 8, 0);
-}
-
-void InjectHeadlights(uintptr_t h) {
-    uintptr_t g = h + GLOW_GROUPS + 2 * GLOW_STRIDE;
-    if (util::ReadOr<int>(g + GROUP_COUNT, 0) > 0) return;
-    for (int i = 0; i < g_triedN; ++i)
-        if (g_triedH[i] == h) return;
-    g_triedH[g_triedN++ % 64] = h;
-    if (g_triedN > 64) g_triedN = 64;
-    if (!util::ReadOr<uint8_t>(h + GLOW_INIT, 0)) return;
-    int ndef = util::ReadOr<int>(h + GLOW_DEFCOUNT, 0);
-    uintptr_t defs = util::ReadOr<uintptr_t>(h + GLOW_DEFS, 0), skel = util::ReadOr<uintptr_t>(h + GLOW_SKEL, 0);
-    if (ndef <= 0 || ndef > 32 || !defs || !skel) return;
-    if (!util::ReadOr<uint8_t>(skel + BONE_HEAD_L, 0) || !util::ReadOr<uint8_t>(skel + BONE_HEAD_R, 0)) return;  // no headlight bones
-    int best = -1;
-    float bestSize = 1e9f;
-    for (int i = 0; i < ndef; ++i) {  // a steady white glow of the car's own set (not the flashing cop strobe)
-        uintptr_t d = defs + i * GLOWDEF_STRIDE;
-        uint8_t c[3];
-        if (!util::Read(d + 0xE0, c)) continue;
-        float flash = util::ReadOr<float>(d, 1.0f), sx = util::ReadOr<float>(d + 0x0C, 0.0f);
-        if (c[0] >= 200 && c[1] >= 200 && c[2] >= 200 && flash == 0.0f && sx > 0.0f && sx < bestSize) best = i, bestSize = sx;
-    }
-    if (best < 0 || !ResolveBones(skel)) return;
-    const float facing[3] = {0.0f, 0.0f, 1.0f};  // the game's default for group 2 (table 0x693380)
-    const int bones[2] = {BONE_HEAD_L, BONE_HEAD_R}, idx[2] = {best, best};
-    util::Write(g + 4, facing);
-    util::Write(g + 0x18, bones);
-    util::Write(g + 0x34, idx);
-    util::Write<int>(g + GROUP_COUNT, 2);
-    util::Write<uint8_t>(g, 1);
-    util::Log("Welt: Scheinwerfer an Modell %08X ergänzt (Glow %d)", (unsigned)(h - MODEL_GLOW), best);
-}
-
-// glow size/opacity: the definition's quad (6 vertices at +0x14, stride 0x10, x at +0 and z at +8), size +0x0C/+0x10,
-// alpha byte +0xE3, alpha float +0xE8, packed ARGB +0xD4 (loader 0x430900). Definitions belong to one car model.
-struct GlowSnap {
-    uintptr_t h, def;
-    float q[12], sx, sy, af;
-    uint8_t a;
-    uint32_t argb;
-    float wScale;
-    int wAlpha;
-};
-GlowSnap g_glow[64];
-int g_glowN = 0;
-
-void WriteGlow(GlowSnap& e, float scale, int alpha) {
-    for (int k = 0; k < 6; ++k) {
-        util::Write<float>(e.def + 0x14 + k * 0x10, e.q[k * 2] * scale);
-        util::Write<float>(e.def + 0x1C + k * 0x10, e.q[k * 2 + 1] * scale);
-    }
-    util::Write<float>(e.def + 0x0C, e.sx * scale);
-    util::Write<float>(e.def + 0x10, e.sy * scale);
-    uint8_t a = (uint8_t)(alpha < 0 ? e.a : alpha);
-    util::Write<uint8_t>(e.def + 0xE3, a);
-    util::Write<float>(e.def + 0xE8, a * 0.003921569f);
-    util::Write<uint32_t>(e.def + 0xD4, (e.argb & 0x00FFFFFFu) | ((uint32_t)a << 24));
-    e.wScale = scale, e.wAlpha = alpha;
-}
-
-void StyleGlow(uintptr_t h, uintptr_t def, float scale, int alpha) {
-    GlowSnap* e = nullptr;
-    for (int i = 0; i < g_glowN; ++i)
-        if (g_glow[i].h == h && g_glow[i].def == def) e = &g_glow[i];
-    float sx = util::ReadOr<float>(def + 0x0C, 0.0f);
-    if (e && std::fabs(sx - e->sx * e->wScale) > 1e-4f) e = nullptr;  // rebuilt in place: snapshot it again below
-    if (!e) {
-        int slot = -1;
-        for (int i = 0; i < g_glowN; ++i)
-            if (g_glow[i].h == h && g_glow[i].def == def) slot = i;
-        if (slot < 0) slot = g_glowN < 64 ? g_glowN++ : (int)(def / GLOWDEF_STRIDE % 64);
-        e = &g_glow[slot];
-        e->h = h, e->def = def;
-        for (int k = 0; k < 6; ++k) {
-            e->q[k * 2] = util::ReadOr<float>(def + 0x14 + k * 0x10, 0.0f);
-            e->q[k * 2 + 1] = util::ReadOr<float>(def + 0x1C + k * 0x10, 0.0f);
-        }
-        e->sx = sx, e->sy = util::ReadOr<float>(def + 0x10, 0.0f);
-        e->a = util::ReadOr<uint8_t>(def + 0xE3, 255);
-        e->af = util::ReadOr<float>(def + 0xE8, 1.0f);
-        e->argb = util::ReadOr<uint32_t>(def + 0xD4, 0);
-        e->wScale = 1.0f, e->wAlpha = -1;
-    }
-    if (e->wScale != scale || e->wAlpha != alpha) WriteGlow(*e, scale, alpha);
-}
-
-void StyleHeadlights(uintptr_t h, float scale, int alpha) {
-    uintptr_t g = h + GLOW_GROUPS + 2 * GLOW_STRIDE, defs = util::ReadOr<uintptr_t>(h + GLOW_DEFS, 0);
-    int n = util::ReadOr<int>(g + GROUP_COUNT, 0), ndef = util::ReadOr<int>(h + GLOW_DEFCOUNT, 0);
-    if (!defs || n <= 0 || n > 7 || ndef <= 0 || ndef > 32) return;
-    for (int i = 0; i < n; ++i) {
-        int idx = util::ReadOr<int>(g + 0x34 + i * 4, -1);
-        if (idx >= 0 && idx < ndef) StyleGlow(h, defs + idx * GLOWDEF_STRIDE, scale, alpha);
-    }
-}
-
-void UnstyleHeadlights(uintptr_t h) {
-    for (int i = 0; i < g_glowN; ++i)
-        if (g_glow[i].h == h && (g_glow[i].wScale != 1.0f || g_glow[i].wAlpha != -1)) WriteGlow(g_glow[i], 1.0f, -1);
-}
-
-void __fastcall HeadlightHook(uintptr_t h, int, int group, int enabled) {
-    uintptr_t car = util::ReadOr<uintptr_t>(h - MODEL_GLOW + MODEL_CAR, 0);
-    bool mine = car && car == g_player;
-    bool flash = mine && vis.hornFlash && ap::HornHeld();
+// Headlights and tail lights are drawn by carlamps.cpp for every car: this says which ones (v0.38). The game's own headlight
+// group stays off, as the game has it; before v0.38 the menu filled it on ten models that have bones for it.
+bool LampsOf(uintptr_t car, bool ownBrakes, carlamps::Want& w) {
+    bool mine = car == g_player, flash = mine && vis.hornFlash && ap::HornHeld();
     bool on = vis.headlights == 2 || (vis.headlights == 1 && mine);
-    if (on || flash) {
-        if (vis.headlightsBones) InjectHeadlights(h);
-        if (GroupUsable(h, group)) {
-            enabled = 1;
-            float scale = Clampf(vis.headSize, 0.25f, 8.0f) * (on && flash ? 1.8f : 1.0f);  // horn with lights on = high beam
-            StyleHeadlights(h, scale, vis.headFull ? 255 : -1);
-        }
-    } else {
-        UnstyleHeadlights(h);
-    }
-    ((GlowSetFn)kGlowSet)(h, 0, group, enabled);
+    if (copwreck::IsWreck(car)) return false;
+    w.head = on || flash;
+    w.tail = on && vis.tailLights;
+    w.brake = vis.tailLights && !ownBrakes && util::ReadOr<float>(car + CAR_BRAKE, 0.0f) > 0.0f;
+    w.headSize = 0.2f * Clampf(vis.headSize, 0.25f, 8.0f) * (on && flash ? 1.8f : 1.0f);  // horn with lights on = high beam
+    w.headAlpha = vis.headFull ? 255 : 128;
+    return w.head || w.tail || w.brake;
 }
 
 void __fastcall CopLightHook(uintptr_t h, int, int group, int enabled) {
@@ -1575,8 +1452,7 @@ void SnowEmitterLook() {
 }
 
 // ---- lamps on the track (v0.37) ----
-// Which cars throw light right now; asked by roadlight.cpp at the end of the world scene, so the light sits on the car of
-// this very picture. Cars whose model has no headlight points get their light all the same.
+// Which cars throw light right now; asked by roadlight.cpp before the first piece of track of a picture.
 constexpr int CAR_LIGHTBAR = 0x62B;       // Car: the police lights are on (read by VehicleModel::UpdateLightStates, 0x42C040)
 constexpr int MOST_BEAMS = 7, MOST_BARS = 6;
 constexpr float LAMP_NEAR = 170.0f;       // metres from the camera
@@ -1606,6 +1482,7 @@ int RoadLightsNow(roadlight::Light* out, int most) {
         uintptr_t car = game::CarAt(near_[j].i);
         bool mine = car == g_player, flash = mine && vis.hornFlash && ap::HornHeld();
         bool lit = vis.headlights == 2 || (vis.headlights == 1 && mine) || flash;
+        if (copwreck::IsWreck(car)) lit = false;
         bool bar = lamps.cops && (util::ReadOr<uint8_t>(car + CAR_LIGHTBAR, 0) || (vis.coplights == 1 && game::CarIsCop(near_[j].i)) || (vis.coplights == 2 && mine));
         if (!(lit && beams < MOST_BEAMS) && !(bar && bars < MOST_BARS)) continue;
         float pos[3], R[3], U[3], F[3];
@@ -1619,11 +1496,11 @@ int RoadLightsNow(roadlight::Light* out, int most) {
             roadlight::Light& l = out[k++];
             l = {};
             l.kind = roadlight::BEAM, l.range = Clampf(lamps.reach, 20.0f, 150.0f) * (high ? 1.6f : 1.0f);
-            float ahead = size.wheelBase * 0.5f + 0.70f, up = 0.66f - size.cgHeight, tilt = high ? 0.045f : -0.012f;
+            float nose = carlamps::Nose(car), ahead = nose > 0.0f ? nose + 0.05f : size.wheelBase * 0.5f + 0.70f, up = 0.66f - size.cgHeight, tilt = high ? 0.045f : -0.012f;
             for (int a = 0; a < 3; ++a) {
                 l.pos[a] = pos[a] + F[a] * ahead + U[a] * up;
                 l.right[a] = R[a], l.fwd[a] = F[a] + U[a] * tilt, l.up[a] = U[a] - F[a] * tilt;
-                l.colour[a] = (std::min)(LAMP[a] * 0.95f * power * (high ? 1.4f : 1.0f), 1.0f) * far_ * (mine ? 1.0f : 0.8f);
+                l.colour[a] = (std::min)(LAMP[a] * 1.65f * power * (high ? 1.25f : 1.0f), 2.0f) * far_ * (mine ? 1.0f : 0.8f);
             }
         }
         if (bar && bars < MOST_BARS && k < most) {
@@ -1686,7 +1563,8 @@ void SnowFrame(uintptr_t track, bool first) {
     }
     bakedlight::Frame(l, fast);
     float lum = trackLight.on ? 0.30f * l.tint[0] + 0.59f * l.tint[1] + 0.11f * l.tint[2] : 1.0f;
-    g_dark = Clampf((0.80f - lum) / 0.45f, 0.0f, 1.0f);
+    g_dark = Clampf((0.85f - lum) / 0.50f, 0.0f, 1.0f);
+    g_dark *= 2.0f - g_dark;  // dusk already needs most of the light
     roadlight::Use(lamps.on && g_dark > 0.02f ? &RoadLights : nullptr);
 }
 
@@ -2090,7 +1968,7 @@ bool Install() {
     replay::SetGripSink(&ReplayGrip);
     InstallSnowEmitter();
     if (InstallFog()) g_installed |= 1;
-    if (PatchCall(kHeadCall, kGlowSet, (void*)&HeadlightHook, "Scheinwerfer")) g_installed |= 2;
+    if (carlamps::Install(&LampsOf)) g_installed |= 2;
     if (PatchCall(kCopCall, kGlowSet, (void*)&CopLightHook, "Blaulicht")) g_installed |= 4;
     if (PatchCall(kVisCall, kVisFn, (void*)&VisibleHook, "Sichtbarkeit")) g_installed |= 8;
     if (PatchCall(kRenderCall, kRenderView, (void*)&RenderViewHook, "Licht")) g_installed |= 16;
@@ -2121,6 +1999,7 @@ void OnFrame() {
     uintptr_t G = util::Ptr(game::kGame);
     uintptr_t player = game::Ok() ? game::PlayerCar() : 0;
     g_player = player;
+    if (player) carlamps::Source(player);
     g_fogObj = G ? util::Ptr(G + G_FOG) : 0;
     uintptr_t W = G ? util::Ptr(G + G_WORLDLIGHT) : 0, L = G ? util::Ptr(G + G_LOD) : 0;
     if (!player) {  // front end or loading: hand everything back once
@@ -2139,7 +2018,7 @@ void OnFrame() {
             bakedlight::Frame({}, true);  // the front end is drawn as it is
             roadlight::Use(nullptr), g_dark = 0.0f;
             g_snowCover = 0.0f;
-            g_triedN = 0, g_glowN = 0;  // the car models are rebuilt for the next race
+            carlamps::Source(0);
             g_wasInRace = false;
         }
         return;

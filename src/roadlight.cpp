@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
-#include <vector>
 
 #include "d3d8min.h"
 #include "util.h"
@@ -14,38 +13,45 @@ namespace {
 
 // EAGL's state after a part was drawn (see bakedlight.cpp for the command stream)
 constexpr uintptr_t kDevice = 0x847068, kWorldVp = 0x722C08, kModel = 0x8465F8, kView = 0x846678;
-constexpr uintptr_t kPrimType = 0x847944, kVerts = 0x8474FC, kPrims = 0x847504, kIndexObj = 0x847960, kTextures = 0x846954;
-constexpr int VP_PROJ = 0x34, VP_VIEW = 0x74;
-constexpr int RM_STREAMS = 0x04, RM_VARIANTS = 0x28, VB_D3D = 0x04, VB_BYTES = 0x0C, VB_STRIDE = 0x10, VB_SOURCE = 0x18;
-constexpr uintptr_t kFogOn = 0x847E78, kFogDensity = 0x847594;  // gFogParameters.w = density x 1.4427 (the shader's power is 2)
-// The four materials of the tracks, told apart by their vertices (pixel programs in EAGL/eaglrm.o, uv = pair of the vertex):
-//   0x142 NamedTexture       t0(uv0) x colour, holes and glass by its alpha
-//   0x242 ShadowTexture      t0(uv0) x shade t1(uv1) x colour
-//   0x342 BlendedOverlay     from t0(uv1) to t1(uv2) by the alpha of t2(uv0), x colour
-//   0x442 BlendedWithShadow  the same x shade t3(uv3)
+constexpr uintptr_t kPrimType = 0x847944, kVerts = 0x8474FC, kPrims = 0x847504, kTextures = 0x846954;
+constexpr int VP_VIEW = 0x74;
+constexpr int RM_STREAMS = 0x04, RM_VARIANTS = 0x28, VB_BYTES = 0x0C, VB_STRIDE = 0x10, VB_SOURCE = 0x18;
+// The four materials of the tracks, told apart by their vertices (programs in EAGL/eaglrm.o; stage: picture(uv of the vertex)):
+//   0x142 NamedTexture       0: t(0), x colour, holes and glass by its alpha
+//   0x242 ShadowTexture      0: t(0), 1: shade(1), t x shade x colour
+//   0x342 BlendedOverlay     0: a(1), 1: b(2), 2: mask(0), from a to b by the alpha of the mask, x colour
+//   0x442 BlendedWithShadow  the same with 3: shade(3)
 // The shade belongs to the sun and is left out here.
 constexpr uint32_t FVF_ONE = 0x142, FVF_SHADE = 0x242, FVF_BLEND = 0x342, FVF_BLEND_SHADE = 0x442;
-constexpr int MAX_OPS = 48, MAX_PARTS = 6000, MAX_LIGHTS = 16;
+constexpr int MATERIALS = 4, MAX_OPS = 48, MAX_LIGHTS = 16;
 constexpr float SKY_SIZE = 2500.0f;
 
 // how the beam opens: tangents of the angles to the side, up and down
 constexpr float SIDE = 0.85f, TOP = 0.15f, BOTTOM = 0.38f;
 constexpr int COOKIE_W = 128, COOKIE_H = 256, FADE_W = 128;
-// The second picture is drawn a hair nearer, so it passes the depth test on the surface it belongs to: the game draws
-// the track with a vertex shader, this pass with the fixed pipeline, and the two do not round the same way.
-constexpr float NEARER = 3e-5f;
+constexpr float NEARER = 4e-6f;  // the place comes from the same sum as in the game's program; this is for safety only
 
 struct Bounds { float lo[3], hi[3]; int count; uint32_t probe; };
-float g_view[16];            // the camera the parts below were drawn for
-std::vector<Part> g_parts;
 std::unordered_map<uintptr_t, Bounds> g_bounds;  // by the source of the vertices
 Source g_source = nullptr;
-int g_lightN = 0, g_lastParts = 0, g_lastDrawn = 0;
-bool g_failed = false, g_told = false;
+bool g_failed = false, g_open = false;           // open: the lights of this picture have been asked for
+int g_parts = 0, g_drawn = 0, g_lastParts = 0, g_lastDrawn = 0;
+
+struct Lamp { Light l; float p[3], r[3], u[3], f[3]; float shape[16], fade[16]; DWORD colour; };  // renderer coordinates
+Lamp g_lamps[MAX_LIGHTS];
+int g_lampN = 0;
+
+struct Count { int seen, lit, noPicture, failed; };  // per material, for the log
+Count g_count[MATERIALS];
+int g_other = 0, g_frames = 0, g_reports = 0;
+HRESULT g_hr = S_OK;
 
 IDirect3DDevice8* g_dev = nullptr;  // owner of the following
 IDirect3DTexture8 *g_cookie = nullptr, *g_fade = nullptr, *g_disc = nullptr;
-DWORD g_saved = 0;
+DWORD g_programs[MATERIALS] = {}, g_saved = 0;
+bool g_noPrograms = false;
+
+int MaterialOf(unsigned fvf) { return fvf == FVF_ONE ? 0 : fvf == FVF_SHADE ? 1 : fvf == FVF_BLEND ? 2 : fvf == FVF_BLEND_SHADE ? 3 : -1; }
 
 float Clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 float Smooth(float a, float b, float x) {
@@ -66,52 +72,6 @@ const Bounds& BoundsOf(uintptr_t src, int count, int stride) {
         for (int a = 0; a < 3; ++a) b.lo[a] = (std::min)(b.lo[a], p[a]), b.hi[a] = (std::max)(b.hi[a], p[a]);
     }
     return b;
-}
-
-void CollectPart(uintptr_t rm, uintptr_t block) {
-    if (*(int*)(rm + RM_VARIANTS) >= 0) return;
-    uint32_t* c = **(uint32_t***)(rm + RM_STREAMS);
-    uint32_t* vtx = nullptr;
-    c += *c & 0xFFFF;
-    for (int k = 0; k < MAX_OPS && *c; ++k, c += *c & 0xFFFF) {
-        unsigned op = *c >> 16;
-        if (op == 4) {
-            vtx = c;
-            uint32_t fvf = c[3];
-            if ((int)c[8] >= 0 || (fvf & 0xE) != D3DFVF_XYZ || !(fvf & D3DFVF_DIFFUSE)) return;  // animated or without colours
-        } else if (op == 0x4B) {
-            return;  // cars and people
-        }
-    }
-    if (!vtx) return;
-    // the mirror picture of the paint, the sky and the rear view are drawn with cameras of their own: not wanted here
-    const float *view = (const float*)kView, *world = (const float*)(*(uintptr_t*)kWorldVp + VP_VIEW);
-    if (memcmp(view, world, 64)) return;
-    if (memcmp(view, g_view, 64)) memcpy(g_view, view, 64), g_parts.clear();
-    if (g_parts.size() >= MAX_PARTS) return;
-    uintptr_t list = vtx[4], vb = list && list != 0xFFFFFFFF ? *(uintptr_t*)(list + 4) : 0;
-    uintptr_t io = *(uintptr_t*)kIndexObj, src = vb ? *(uintptr_t*)(vb + VB_SOURCE) : 0;
-    if (!vb || !io || !src) return;
-    int stride = *(int*)(vb + VB_STRIDE), bytes = *(int*)(vb + VB_BYTES);
-    if (stride < 16 || stride > 64 || bytes < stride) return;
-    const Bounds& b = BoundsOf(src, bytes / stride, stride);
-    if ((std::max)((std::max)(-b.lo[0], b.hi[0]), (std::max)(-b.lo[2], b.hi[2])) > SKY_SIZE) return;
-    Part p = {};
-    p.vb = *(void**)(vb + VB_D3D), p.ib = *(void**)io;
-    p.fvf = vtx[3];
-    if (p.fvf != FVF_ONE && p.fvf != FVF_SHADE && p.fvf != FVF_BLEND && p.fvf != FVF_BLEND_SHADE) return;
-    p.stride = (unsigned)stride;
-    p.prim = *(unsigned*)kPrimType, p.verts = *(unsigned*)kVerts, p.prims = *(unsigned*)kPrims;
-    if (!p.vb || !p.ib || p.verts == 0 || p.verts > (unsigned)(bytes / stride) || p.prims == 0 || p.prims > 100000 || p.prim < 4 || p.prim > 6) return;
-    int pictures = p.fvf >= FVF_BLEND ? 3 : 1;
-    for (int i = 0; i < pictures; ++i)
-        if (!(p.tex[i] = *(void**)(kTextures + i * 4))) return;
-    memcpy(p.lo, b.lo, 12), memcpy(p.hi, b.hi, 12);
-    memcpy(p.model, (const void*)kModel, 64);
-    static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    p.moved = false;
-    for (int i = 0; i < 16; ++i) p.moved = p.moved || std::fabs(p.model[i] - I[i]) > 1e-6f;
-    g_parts.push_back(p);
 }
 
 // ---- the pictures of the light ----
@@ -143,8 +103,56 @@ IDirect3DTexture8* Picture(IDirect3DDevice8* d, int w, int h, F at) {
     return t;
 }
 
+// ---- the vertex programs ----
+// One for each material: place, fog, colour and pictures exactly as in the game's own program (its constants c0-c3 = camera
+// and c16 = fog are still set), and the places in the pictures of the light for stage 4 (beam, projected) and 5 (reach).
+
+constexpr DWORD R0 = 0x80000000, V0 = 0x90000000, C0 = 0xA0000000, O_POS = 0xC0000000, O_FOG = 0xC0000001, O_COLOUR = 0xD0000000, O_T0 = 0xE0000000;
+constexpr DWORD X = 1 << 16, Y = 2 << 16, Z = 4 << 16, W = 8 << 16, ALL = 15 << 16, SAME = 0xE4 << 16, SX = 0, SZ = 0xAA << 16, SW = 0xFF << 16, MINUS = 1 << 24;
+constexpr DWORD MOV = 1, MAD = 4, MUL = 5, DP4 = 9, EXP = 14, M4X4 = 20;
+constexpr DWORD MY_CONST = 88;  // c88-c93
+
+bool MakePrograms(IDirect3DDevice8* d) {
+    static const int kUv[MATERIALS][4] = {{0, -1}, {0, 1, -1}, {1, 2, 0, -1}, {1, 2, 0, 3}};  // stage <- uv of the vertex
+    for (int m = 0; m < MATERIALS; ++m) {
+        DWORD decl[16], code[96], *q = decl;
+        *q++ = 0x20000000;                       // stream 0
+        *q++ = 0x40020000, *q++ = 0x40040001;    // v0 float3, v1 colour
+        for (int k = 0; k <= m; ++k) *q++ = 0x40010002 + k;  // v2.. float2
+        *q = 0xFFFFFFFF;
+        q = code;
+        auto op = [&](DWORD o, DWORD dst, DWORD a, DWORD b = 0, DWORD c = 0) {
+            *q++ = o, *q++ = dst, *q++ = a;
+            if (b) *q++ = b;
+            if (c) *q++ = c;
+        };
+        const DWORD c = C0 + MY_CONST;
+        *q++ = 0xFFFE0101;
+        for (int s = 0; s < 4 && kUv[m][s] >= 0; ++s) op(MOV, O_T0 + s | ALL, V0 + 2 + kUv[m][s] | SAME);
+        op(MOV, O_COLOUR | ALL, V0 + 1 | SAME);
+        op(M4X4, R0 | ALL, V0 | SAME, C0 | SAME);
+        op(MUL, R0 + 1 | W, C0 + 16 | SW, R0 | SW);
+        op(EXP, O_FOG | X, R0 + 1 | SAME | MINUS);
+        op(MAD, R0 | Z, R0 | SW, c + 5 | SX | MINUS, R0 | SZ);
+        op(MOV, O_POS | ALL, R0 | SAME);
+        op(DP4, O_T0 + 4 | X, V0 | SAME, c | SAME);
+        op(DP4, O_T0 + 4 | Y, V0 | SAME, c + 1 | SAME);
+        op(DP4, O_T0 + 4 | Z, V0 | SAME, c + 2 | SAME);
+        op(DP4, O_T0 + 4 | W, V0 | SAME, c + 2 | SAME);
+        op(DP4, O_T0 + 5 | X, V0 | SAME, c + 3 | SAME);
+        op(DP4, O_T0 + 5 | Y, V0 | SAME, c + 4 | SAME);
+        *q = 0x0000FFFF;
+        HRESULT hr = d->CreateVertexShader(decl, code, &g_programs[m], 0);
+        if (FAILED(hr) || !g_programs[m]) {
+            util::Log("Licht auf der Straße: Vertexprogramm %d nicht angenommen (%08X)", m, (unsigned)hr);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool Prepare(IDirect3DDevice8* d) {
-    if (d != g_dev) g_cookie = g_fade = g_disc = nullptr, g_saved = 0, g_dev = d;  // the old ones went with the old device
+    if (d != g_dev) g_cookie = g_fade = g_disc = nullptr, g_saved = 0, g_noPrograms = false, memset(g_programs, 0, sizeof(g_programs)), g_dev = d;  // the old ones went with the old device
     if (!g_cookie)
         g_cookie = Picture(d, COOKIE_W, COOKIE_H, [](int x, int y) {
             if (x == 0 || y == 0 || x == COOKIE_W - 1 || y == COOKIE_H - 1) return 0.0f;
@@ -162,8 +170,8 @@ bool Prepare(IDirect3DDevice8* d) {
             float a = (x + 0.5f) / 32.0f - 1.0f, b = (y + 0.5f) / 32.0f - 1.0f, r = std::sqrt(a * a + b * b);
             return r >= 0.96f ? 0.0f : (1.0f - r) * (1.0f - r) * Smooth(0.0f, 0.10f, r + 0.05f);
         });
-    if (!g_saved && FAILED(d->CreateStateBlock(D3DSBT_ALL, &g_saved))) g_saved = 0;
-    return g_cookie && g_fade && g_disc && g_saved;
+    if (!g_programs[0] && !g_noPrograms) g_noPrograms = !MakePrograms(d);
+    return g_cookie && g_fade && g_disc && !g_noPrograms;
 }
 
 // row vectors: out = a x b
@@ -174,27 +182,6 @@ void Mul(const float* a, const float* b, float* out) {
     memcpy(out, r, sizeof(r));
 }
 
-bool InvertView(const float* m, float* out) {  // rows 0..2 any 3x3, row 3 the offset, last column 0 0 0 1
-    float a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], i = m[10];
-    float A = e * i - f * h, B = f * g - d * i, C = d * h - e * g, det = a * A + b * B + c * C;
-    if (!(std::fabs(det) > 1e-8f)) return false;
-    float s = 1.0f / det;
-    float r[16] = {A * s, (c * h - b * i) * s, (b * f - c * e) * s, 0, B * s, (a * i - c * g) * s, (c * d - a * f) * s, 0,
-                   C * s, (b * g - a * h) * s, (a * e - b * d) * s, 0, 0, 0, 0, 1};
-    for (int k = 0; k < 3; ++k) r[12 + k] = -(m[12] * r[k] + m[13] * r[4 + k] + m[14] * r[8 + k]);
-    memcpy(out, r, sizeof(r));
-    return true;
-}
-
-struct Frame3 { float p[3], r[3], u[3], f[3]; };
-Frame3 ToRenderer(const Light& l) {
-    Frame3 o;
-    for (int i = 0; i < 3; ++i) {
-        float s = i == 2 ? -1.0f : 1.0f;
-        o.p[i] = l.pos[i] * s, o.r[i] = l.right[i] * s, o.u[i] = l.up[i] * s, o.f[i] = l.fwd[i] * s;
-    }
-    return o;
-}
 float Dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
 // column c of m = x * (axis . place) + y, for places in the renderer's world
@@ -203,10 +190,10 @@ void Column(float* m, int c, const float* axis, float scale, const float* origin
     m[12 + c] = -Dot(axis, origin) * scale + add;
 }
 
-void LightMatrices(const Light& l, const float* invView, float* shape, float* fade) {
-    Frame3 f = ToRenderer(l);
-    float m[16] = {}, n[16] = {};
-    m[15] = n[15] = 1.0f;
+void LightMatrices(Lamp& f) {  // columns: 0 and 1 the place in the picture, 2 what it is divided by
+    const Light& l = f.l;
+    float *m = f.shape, *n = f.fade;
+    memset(m, 0, 64), memset(n, 0, 64);
     if (l.kind == BEAM) {
         float s = 0.5f / SIDE, t = 1.0f / (TOP + BOTTOM);
         for (int i = 0; i < 3; ++i) {  // s = 0.5 + side / (2 SIDE), t = (TOP - height) / (TOP + BOTTOM), both x distance
@@ -220,14 +207,14 @@ void LightMatrices(const Light& l, const float* invView, float* shape, float* fa
     } else {
         Column(m, 0, f.r, 0.5f / l.range, f.p, 0.5f);
         Column(m, 1, f.f, 0.5f / l.range, f.p, 0.5f);
+        m[14] = 1.0f;
         Column(n, 0, f.u, 0.5f / 6.0f, f.p, 0.5f);
         n[13] = 0.75f;
     }
-    Mul(invView, m, shape);
-    Mul(invView, n, fade);
 }
 
-bool Reaches(const Light& l, const Frame3& f, const Part& p) {
+bool Reaches(const Lamp& f, const Part& p) {
+    const Light& l = f.l;
     float c[3], r = l.range;
     for (int i = 0; i < 3; ++i) c[i] = f.p[i];
     if (l.kind == BEAM) {
@@ -273,26 +260,122 @@ void Stage(IDirect3DDevice8* d, DWORD s, DWORD cop, DWORD c1, DWORD c2, DWORD ao
     d->SetTextureStageState(s, D3DTSS_TEXTURETRANSFORMFLAGS, transform);
 }
 
-void Filter(IDirect3DDevice8* d, DWORD s, DWORD address, DWORD mip) {
-    d->SetTextureStageState(s, D3DTSS_ADDRESSU, address);
-    d->SetTextureStageState(s, D3DTSS_ADDRESSV, address);
-    d->SetTextureStageState(s, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-    d->SetTextureStageState(s, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-    d->SetTextureStageState(s, D3DTSS_MIPFILTER, mip);
+// Everything that differs from the game's own state, apart from the numbers of the single light.
+void Setup(IDirect3DDevice8* d, int material) {
+    static const DWORD kStates[][2] = {{D3DRS_ZENABLE, TRUE}, {D3DRS_ZFUNC, D3DCMP_LESSEQUAL}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_FOGCOLOR, 0},
+        {D3DRS_SPECULARENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_COLORWRITEENABLE, 7}, {D3DRS_ALPHABLENDENABLE, TRUE},
+        {D3DRS_DESTBLEND, D3DBLEND_ONE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD}, {D3DRS_ALPHAREF, 16}, {D3DRS_ALPHAFUNC, D3DCMP_GREATER}};
+    for (auto& s : kStates) d->SetRenderState(s[0], s[1]);
+    d->SetRenderState(D3DRS_ALPHATESTENABLE, material == 0);
+    d->SetRenderState(D3DRS_SRCBLEND, material == 0 ? D3DBLEND_SRCALPHA : D3DBLEND_ONE);
+    d->SetVertexShader(g_programs[material]);
+    d->SetPixelShader(0);
+    // stages 0-3 keep the game's pictures; what is not needed is passed over
+    for (DWORD s = 0; s < 4; ++s) {
+        bool mine = s == 0 || (material >= 2 && s == 1), mask = material >= 2 && s == 2;
+        DWORD what = mine ? D3DTA_TEXTURE : D3DTA_CURRENT;
+        Stage(d, s, mask ? D3DTOP_BLENDTEXTUREALPHA : D3DTOP_SELECTARG1, what, mask ? D3DTA_TEMP : D3DTA_CURRENT,
+              s == 0 && material == 0 ? D3DTOP_MODULATE : D3DTOP_SELECTARG1, what, s, D3DTTFF_DISABLE);
+        d->SetTextureStageState(s, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+        d->SetTextureStageState(s, D3DTSS_RESULTARG, material >= 2 && s == 0 ? D3DTA_TEMP : D3DTA_CURRENT);
+    }
+    for (DWORD s = 4; s < 6; ++s) {
+        Stage(d, s, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, s, s == 4 ? D3DTTFF_COUNT4 | D3DTTFF_PROJECTED : D3DTTFF_DISABLE);
+        d->SetTextureStageState(s, D3DTSS_RESULTARG, D3DTA_CURRENT);
+        d->SetTextureStageState(s, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+        d->SetTextureStageState(s, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+        d->SetTextureStageState(s, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+        d->SetTextureStageState(s, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+        d->SetTextureStageState(s, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+    }
+    Stage(d, 6, D3DTOP_MODULATE2X, D3DTA_TFACTOR, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, 6, D3DTTFF_DISABLE);
+    d->SetTextureStageState(6, D3DTSS_RESULTARG, D3DTA_CURRENT);
+    Stage(d, 7, D3DTOP_DISABLE, D3DTA_CURRENT, D3DTA_CURRENT, D3DTOP_DISABLE, D3DTA_CURRENT, 7, D3DTTFF_DISABLE);
+    d->SetTexture(5, g_fade);
 }
 
-void DrawSafe(uintptr_t vp) {
-    __try {
-        IDirect3DDevice8* d = *(IDirect3DDevice8**)kDevice;
-        static Light lights[MAX_LIGHTS];
-        g_lightN = g_source(lights, MAX_LIGHTS);
-        if (g_lightN <= 0) return;
-        const float *view = (const float*)(vp + VP_VIEW), *proj = (const float*)(vp + VP_PROJ);
-        if (d && !g_parts.empty() && !memcmp(g_view, view, 64)) DrawParts(d, view, proj, g_parts.data(), (int)g_parts.size(), lights, g_lightN,
-                                                                                           *(uint8_t*)kFogOn ? *(float*)kFogDensity / 1.442695f : 0.0f);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        Fail();
+void SetLamp(IDirect3DDevice8* d, const Lamp& f, const Part& p) {
+    float a[16], b[16], c[6][4] = {};
+    memcpy(a, f.shape, 64), memcpy(b, f.fade, 64);
+    if (p.moved) Mul(p.model, f.shape, a), Mul(p.model, f.fade, b);
+    for (int i = 0; i < 4; ++i) {
+        for (int k = 0; k < 3; ++k) c[k][i] = a[i * 4 + k];
+        for (int k = 0; k < 2; ++k) c[3 + k][i] = b[i * 4 + k];
     }
+    c[5][0] = NEARER;
+    d->SetVertexShaderConstant(MY_CONST, c, 6);
+    d->SetTexture(4, f.l.kind == BEAM ? g_cookie : g_disc);
+    d->SetRenderState(D3DRS_TEXTUREFACTOR, f.colour);
+}
+
+// A state block with nothing in it but what Setup and SetLamp change: small enough to be used for every part.
+bool MakeSaved(IDirect3DDevice8* d) {
+    if (g_saved) return true;
+    static const Lamp kLamp = {};
+    static const Part kPart = {};
+    if (FAILED(d->BeginStateBlock())) return false;
+    Setup(d, 0);
+    SetLamp(d, kLamp, kPart);
+    if (FAILED(d->EndStateBlock(&g_saved))) g_saved = 0;
+    return g_saved != 0;
+}
+
+void CollectPart(uintptr_t rm, uintptr_t block) {
+    // the mirror picture of the paint, the sky and the rear view are drawn with cameras of their own: not wanted here
+    const float *view = (const float*)kView, *world = (const float*)(*(uintptr_t*)kWorldVp + VP_VIEW);
+    if (memcmp(view, world, 64)) return;
+    int variant = *(int*)(rm + RM_VARIANTS);
+    uint32_t* c = (*(uint32_t***)(rm + RM_STREAMS))[variant < 0 ? 0 : **(short**)(block + 8 + variant * 8)];
+    uint32_t* vtx = nullptr;
+    c += *c & 0xFFFF;
+    for (int k = 0; k < MAX_OPS && *c; ++k, c += *c & 0xFFFF) {
+        if (*c >> 16 == 4) vtx = c;
+        if (*c >> 16 == 0x4B) return;  // cars and people
+    }
+    if (!vtx) return;
+    int m = MaterialOf(vtx[3]);
+    if (m < 0 || (int)vtx[8] >= 0) {  // other vertices, or animated ones
+        ++g_other;
+        return;
+    }
+    if (!g_open) {
+        static Light lights[MAX_LIGHTS];
+        g_open = true;
+        SetLights(lights, g_source(lights, MAX_LIGHTS));
+    }
+    if (!g_lampN) return;
+    Part p = {};
+    p.fvf = vtx[3], p.prim = *(unsigned*)kPrimType, p.verts = *(unsigned*)kVerts, p.prims = *(unsigned*)kPrims;
+    if (p.verts == 0 || p.verts > 65535 || p.prims == 0 || p.prims > 100000 || p.prim < 4 || p.prim > 6) return;
+    uintptr_t list = vtx[4], vb = list && list != 0xFFFFFFFF ? *(uintptr_t*)(list + 4) : 0, src = vb ? *(uintptr_t*)(vb + VB_SOURCE) : 0;
+    int stride = vb ? *(int*)(vb + VB_STRIDE) : 0, bytes = vb ? *(int*)(vb + VB_BYTES) : 0;
+    if (src && stride >= 16 && stride <= 64 && bytes >= stride) {
+        const Bounds& b = BoundsOf(src, bytes / stride, stride);
+        if ((std::max)((std::max)(-b.lo[0], b.hi[0]), (std::max)(-b.lo[2], b.hi[2])) > SKY_SIZE) return;
+        memcpy(p.lo, b.lo, 12), memcpy(p.hi, b.hi, 12);
+    } else {  // size unknown: drawn for every light
+        for (int i = 0; i < 3; ++i) p.lo[i] = -1e6f, p.hi[i] = 1e6f;
+    }
+    memcpy(p.model, (const void*)kModel, 64);
+    static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    for (int i = 0; i < 16; ++i) p.moved = p.moved || std::fabs(p.model[i] - I[i]) > 1e-6f;
+    ++g_parts, ++g_count[m].seen;
+    if (!*(uintptr_t*)kTextures) ++g_count[m].noPicture;
+    IDirect3DDevice8* d = *(IDirect3DDevice8**)kDevice;
+    int lit = d ? LightPart(d, p) : 0;
+    g_drawn += lit, g_count[m].lit += lit > 0, g_count[m].failed += FAILED(g_hr);
+}
+
+void Report() {  // what became of the parts, summed over some pictures; a few times per start
+    if (g_drawn) ++g_frames;
+    if (g_reports >= 8 || g_frames < (g_reports ? 1800 : 180)) return;
+    ++g_reports;
+    const Count* c = g_count;
+    util::Log("Licht auf der Straße: %d Lichter, gesehen/beleuchtet in %d Bildern: einfach %d/%d, Schatten %d/%d, Übergang %d/%d, Übergang+Schatten %d/%d, andere %d; ohne Bild %d %d %d %d, Fehler %d %d %d %d (%08X)",
+              g_lampN, g_frames, c[0].seen, c[0].lit, c[1].seen, c[1].lit, c[2].seen, c[2].lit, c[3].seen, c[3].lit, g_other, c[0].noPicture, c[1].noPicture,
+              c[2].noPicture, c[3].noPicture, c[0].failed, c[1].failed, c[2].failed, c[3].failed, (unsigned)g_hr);
+    memset(g_count, 0, sizeof(g_count));
+    g_other = g_frames = 0;
 }
 
 }  // namespace
@@ -306,119 +389,67 @@ void Collect(uintptr_t rm, uintptr_t block) { CollectPart(rm, block); }
 
 void Use(Source s) {
     g_source = s;
-    if (!s) g_parts.clear(), g_lightN = 0;
+    if (!s) g_lampN = 0, g_open = false;
 }
 
 bool Wanted() { return g_source && !g_failed; }
 
-void Draw(uintptr_t vp) {
-    if (Wanted()) DrawSafe(vp);
-    g_parts.clear();
+void EndWorld() {
+    if (Wanted()) Report();
+    g_lastParts = g_parts, g_lastDrawn = g_drawn;
+    g_parts = g_drawn = 0, g_open = false;
 }
 
-void DrawParts(IDirect3DDevice8* d, const float view[16], const float proj[16], const Part* parts, int n, const Light* lights, int lightN, float fog) {
-    float inv[16];
-    g_lastParts = n, g_lastDrawn = 0;
-    if (!InvertView(view, inv) || !Prepare(d)) return;
-    d->CaptureStateBlock(g_saved);
-    IUnknown *vb = nullptr, *ib = nullptr;
-    UINT stride = 0, base = 0;
-    d->GetStreamSource(0, &vb, &stride);
-    d->GetIndices(&ib, &base);
-    float p[16];
-    memcpy(p, proj, sizeof(p));
-    for (int i = 0; i < 4; ++i) p[i * 4 + 2] -= p[i * 4 + 3] * NEARER;
-    static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    d->SetTransform(D3DTS_WORLD, I);
-    d->SetTransform(D3DTS_VIEW, view);
-    d->SetTransform(D3DTS_PROJECTION, p);
-    d->SetPixelShader(0);
-    bool foggy = std::isfinite(fog) && fog > 0.0f;  // light in the distance drowns in the fog: fog towards black, as it is added
-    static const DWORD kStates[][2] = {{D3DRS_ZENABLE, TRUE}, {D3DRS_ZFUNC, D3DCMP_LESSEQUAL}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_LIGHTING, FALSE},
-        {D3DRS_FOGCOLOR, 0}, {D3DRS_FOGTABLEMODE, D3DFOG_NONE}, {D3DRS_FOGVERTEXMODE, D3DFOG_EXP}, {D3DRS_RANGEFOGENABLE, FALSE},
-        {D3DRS_SPECULARENABLE, FALSE}, {D3DRS_CULLMODE, D3DCULL_NONE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_FILLMODE, D3DFILL_SOLID},
-        {D3DRS_SHADEMODE, D3DSHADE_GOURAUD}, {D3DRS_CLIPPING, TRUE}, {D3DRS_COLORWRITEENABLE, 7}, {D3DRS_ALPHABLENDENABLE, TRUE},
-        {D3DRS_DESTBLEND, D3DBLEND_ONE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD}, {D3DRS_ALPHAREF, 16}, {D3DRS_ALPHAFUNC, D3DCMP_GREATER}};
-    for (auto& s : kStates) d->SetRenderState(s[0], s[1]);
-    d->SetRenderState(D3DRS_FOGENABLE, foggy);
-    if (foggy) d->SetRenderState(D3DRS_FOGDENSITY, *(DWORD*)&fog);
-    for (DWORD s = 0; s < 3; ++s) Filter(d, s, D3DTADDRESS_WRAP, D3DTEXF_LINEAR);
-    const void *lastTex[3] = {}, *lastVb = nullptr, *lastIb = nullptr;
-    unsigned lastFvf = 0;
-    bool moved = false;
-    for (int blend = 0; blend < 2; ++blend) {
-        DWORD s = 0;  // the stages: the picture of the part, then x lamp x reach x colour
-        if (blend) {
-            Stage(d, s++, D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_TEXTURE, 0, D3DTTFF_DISABLE);
-            Stage(d, s++, D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, 1, D3DTTFF_DISABLE);
-            Stage(d, s++, D3DTOP_BLENDCURRENTALPHA, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, 2, D3DTTFF_DISABLE);
-        } else {
-            Stage(d, s++, D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_MODULATE, D3DTA_TEXTURE, 0, D3DTTFF_DISABLE);
-            d->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+bool SetLights(const Light* l, int n) {
+    g_lampN = 0;
+    for (int k = 0; k < n && g_lampN < MAX_LIGHTS; ++k) {
+        if (!((std::max)(l[k].colour[0], (std::max)(l[k].colour[1], l[k].colour[2])) > 0.01f && l[k].range > 1.0f)) continue;
+        Lamp& f = g_lamps[g_lampN++];
+        f.l = l[k];
+        for (int i = 0; i < 3; ++i) {
+            float s = i == 2 ? -1.0f : 1.0f;
+            f.p[i] = l[k].pos[i] * s, f.r[i] = l[k].right[i] * s, f.u[i] = l[k].up[i] * s, f.f[i] = l[k].fwd[i] * s;
         }
-        const DWORD lamp = s++, reach = s++;
-        Stage(d, lamp, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, D3DTSS_TCI_CAMERASPACEPOSITION | lamp, D3DTTFF_DISABLE);
-        Stage(d, reach, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, D3DTSS_TCI_CAMERASPACEPOSITION | reach, D3DTTFF_COUNT2);
-        Filter(d, lamp, D3DTADDRESS_CLAMP, D3DTEXF_NONE);
-        Filter(d, reach, D3DTADDRESS_CLAMP, D3DTEXF_NONE);
-        d->SetTexture(reach, g_fade);
-        d->SetTexture(s, nullptr);
-        Stage(d, s++, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT, D3DTOP_SELECTARG1, D3DTA_CURRENT, 0, D3DTTFF_DISABLE);
-        Stage(d, s, D3DTOP_DISABLE, D3DTA_CURRENT, D3DTA_CURRENT, D3DTOP_DISABLE, D3DTA_CURRENT, 0, D3DTTFF_DISABLE);
-        lastTex[0] = lastTex[1] = lastTex[2] = nullptr;
-        for (int k = 0; k < lightN; ++k) {
-            const Light& l = lights[k];
-            if (!((std::max)(l.colour[0], (std::max)(l.colour[1], l.colour[2])) > 0.01f && l.range > 1.0f)) continue;
-            auto part = [&](int i) { return (DWORD)(Clamp01(l.colour[i]) * 255.0f + 0.5f); };
-            d->SetRenderState(D3DRS_TEXTUREFACTOR, 0xFF000000u | part(0) << 16 | part(1) << 8 | part(2));
-            float shape[16], fade[16];
-            LightMatrices(l, inv, shape, fade);
-            d->SetTexture(lamp, l.kind == BEAM ? g_cookie : g_disc);
-            d->SetTextureStageState(lamp, D3DTSS_TEXTURETRANSFORMFLAGS, l.kind == BEAM ? D3DTTFF_COUNT3 | D3DTTFF_PROJECTED : D3DTTFF_COUNT2);
-            d->SetTransform(D3DTS_TEXTURE0 + lamp, shape);
-            d->SetTransform(D3DTS_TEXTURE0 + reach, fade);
-            Frame3 f = ToRenderer(l);
-            for (int i = 0; i < n; ++i) {
-                const Part& q = parts[i];
-                if ((q.fvf >= FVF_BLEND) != (blend != 0) || !Reaches(l, f, q)) continue;
-                if (blend) {  // stage 0 the mask t2, then t0 and t1
-                    for (int t = 0; t < 3; ++t) {
-                        void* tex = q.tex[(t + 2) % 3];
-                        if (tex != lastTex[t]) d->SetTexture(t, (IDirect3DTexture8*)tex), lastTex[t] = tex;
-                    }
-                } else if (q.tex[0] != lastTex[0]) {
-                    d->SetTexture(0, (IDirect3DTexture8*)q.tex[0]), lastTex[0] = q.tex[0];
-                }
-                if (q.moved || moved) d->SetTransform(D3DTS_WORLD, q.model), moved = q.moved;
-                if (q.fvf != lastFvf) {
-                    d->SetVertexShader(q.fvf), lastFvf = q.fvf;
-                    d->SetRenderState(D3DRS_ALPHATESTENABLE, q.fvf == FVF_ONE);
-                    d->SetRenderState(D3DRS_SRCBLEND, q.fvf == FVF_ONE ? D3DBLEND_SRCALPHA : D3DBLEND_ONE);
-                }
-                if (q.vb != lastVb) d->SetStreamSource(0, (IUnknown*)q.vb, q.stride), lastVb = q.vb;
-                if (q.ib != lastIb) d->SetIndices((IUnknown*)q.ib, 0), lastIb = q.ib;
-                d->DrawIndexedPrimitive(q.prim, 0, q.verts, 0, q.prims);
-                ++g_lastDrawn;
+        auto part = [&](int i) { return (DWORD)(Clamp01(l[k].colour[i] * 0.5f) * 255.0f + 0.5f); };
+        f.colour = 0xFF000000u | part(0) << 16 | part(1) << 8 | part(2);
+        LightMatrices(f);
+    }
+    return g_lampN > 0;
+}
+
+int LightPart(IDirect3DDevice8* d, const Part& p) {
+    int m = MaterialOf(p.fvf), lit = 0;
+    if (m < 0) return 0;
+    DWORD vs = 0, ps = 0;
+    bool know = false;
+    for (int k = 0; k < g_lampN; ++k) {
+        if (!Reaches(g_lamps[k], p)) continue;
+        if (!lit) {
+            know = SUCCEEDED(d->GetVertexShader(&vs)) && SUCCEEDED(d->GetPixelShader(&ps));  // first: recording a block confuses d3d8to9
+            bool ready = Prepare(d) && MakeSaved(d);
+            if (!ready) {
+                if (know) d->SetVertexShader(vs), d->SetPixelShader(ps);
+                return 0;
             }
+            d->CaptureStateBlock(g_saved);
+            Setup(d, m);
         }
+        SetLamp(d, g_lamps[k], p);
+        g_hr = d->DrawIndexedPrimitive(p.prim, 0, p.verts, 0, p.prims);
+        ++lit;
     }
-    d->ApplyStateBlock(g_saved);
-    d->SetStreamSource(0, vb, stride);
-    d->SetIndices(ib, base);
-    if (vb) vb->Release();
-    if (ib) ib->Release();
-    if (!g_told && g_lastDrawn) {
-        g_told = true;
-        util::Log("Licht auf der Straße: aktiv - %d Lichter, %d von %d Streckenteilen beleuchtet", lightN, g_lastDrawn, n);
+    if (lit) {
+        d->ApplyStateBlock(g_saved);
+        if (know) d->SetVertexShader(vs), d->SetPixelShader(ps);
     }
+    return lit;
 }
 
 void OnLostDevice() {
     if (g_saved && g_dev) g_dev->DeleteStateBlock(g_saved);
     g_saved = 0;
-    g_parts.clear();
 }
 
-State Info() { return {g_failed, g_lightN, g_lastParts, g_lastDrawn}; }
+State Info() { return {g_failed, g_lampN, g_lastParts, g_lastDrawn}; }
 
 }  // namespace roadlight

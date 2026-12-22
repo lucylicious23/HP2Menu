@@ -25,7 +25,7 @@ void Forget();                                             // the race is over: 
 State Info();
 int ClassOf(uintptr_t ref);  // snowtab::Class of the picture an EAGL reference (TAR) points to; 0 = none of the track's
 
-extern float shadeGrey;  // the mean of the shadow picture that is being written
+constexpr float shadeGrey = 255.0f;  // what the shadow pictures fade to; at every seam with plain road the baked colours are the same
 void Whiten(float& r, float& g, float& b, int cls, float amount);  // one colour, 0..255
 // one run of DXT blocks (8 bytes each, DXT3 16); cls = snowtab::Class
 void Recolour(const uint8_t* src, uint8_t* dst, int blocks, bool dxt3, int cls, float amount);

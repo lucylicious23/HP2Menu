@@ -68,7 +68,6 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 
 **Police and AI**
 
-- Place spike strips freely.
 - Police pursuits against any opponent.
 - Give a single cop another target, or make cops allies.
 - An alternative heat system with dynamic escalation.
@@ -125,7 +124,6 @@ Checked and not realistic within a plugin:
 - **Crown Victoria without police paint.** Tested: the car keeps the police livery even with its normal paint file.
 - **More than 24 cars.** Fixed pools for car models, AI distances, traffic and sound limit the count.
 - **Full physics for distant AI cars.** AI far from the camera drives without physics, because no collision geometry is loaded there.
-- **Headlight beams on the road.** The PC code has headlight glows, but no light cones or lit road surface.
 
 ## Research
 

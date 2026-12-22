@@ -99,7 +99,9 @@ struct IDirect3DDevice8 : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE SetViewport(const D3DVIEWPORT8* vp) = 0;                                    // 40
     P_(41) P_(42) P_(43) P_(44) P_(45) P_(46) P_(47) P_(48) P_(49)
     virtual HRESULT STDMETHODCALLTYPE SetRenderState(D3DRENDERSTATETYPE s, DWORD v) = 0;                          // 50
-    P_(51) P_(52) P_(53)
+    P_(51)
+    virtual HRESULT STDMETHODCALLTYPE BeginStateBlock() = 0;                                                      // 52
+    virtual HRESULT STDMETHODCALLTYPE EndStateBlock(DWORD* token) = 0;                                            // 53
     virtual HRESULT STDMETHODCALLTYPE ApplyStateBlock(DWORD token) = 0;                                           // 54
     virtual HRESULT STDMETHODCALLTYPE CaptureStateBlock(DWORD token) = 0;                                         // 55
     virtual HRESULT STDMETHODCALLTYPE DeleteStateBlock(DWORD token) = 0;                                          // 56
@@ -111,16 +113,21 @@ struct IDirect3DDevice8 : IUnknown {
     P_(64) P_(65) P_(66) P_(67) P_(68) P_(69) P_(70)
     virtual HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE type, UINT minIndex, UINT verts, UINT start, UINT count) = 0;  // 71
     virtual HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT count, const void* data, UINT stride) = 0;  // 72
-    P_(73) P_(74) P_(75)
+    P_(73) P_(74)
+    virtual HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* decl, const DWORD* code, DWORD* handle, DWORD usage) = 0;  // 75
     virtual HRESULT STDMETHODCALLTYPE SetVertexShader(DWORD handle) = 0;                                          // 76
-    P_(77) P_(78) P_(79) P_(80) P_(81) P_(82)
+    virtual HRESULT STDMETHODCALLTYPE GetVertexShader(DWORD* handle) = 0;                                         // 77
+    P_(78)
+    virtual HRESULT STDMETHODCALLTYPE SetVertexShaderConstant(DWORD reg, const void* data, DWORD count) = 0;      // 79
+    P_(80) P_(81) P_(82)
     virtual HRESULT STDMETHODCALLTYPE SetStreamSource(UINT stream, IUnknown* vb, UINT stride) = 0;                // 83
     virtual HRESULT STDMETHODCALLTYPE GetStreamSource(UINT stream, IUnknown** vb, UINT* stride) = 0;              // 84 (AddRef)
     virtual HRESULT STDMETHODCALLTYPE SetIndices(IUnknown* ib, UINT baseVertex) = 0;                              // 85
     virtual HRESULT STDMETHODCALLTYPE GetIndices(IUnknown** ib, UINT* baseVertex) = 0;                            // 86 (AddRef)
     P_(87)
     virtual HRESULT STDMETHODCALLTYPE SetPixelShader(DWORD handle) = 0;                                           // 88
-    P_(89) P_(90) P_(91) P_(92) P_(93) P_(94) P_(95) P_(96)
+    virtual HRESULT STDMETHODCALLTYPE GetPixelShader(DWORD* handle) = 0;                                          // 89
+    P_(90) P_(91) P_(92) P_(93) P_(94) P_(95) P_(96)
 };
 #undef P_
 
@@ -199,14 +206,17 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DTSS_MINFILTER 17
 #define D3DTSS_MIPFILTER 18
 #define D3DTSS_TEXTURETRANSFORMFLAGS 24
+#define D3DTSS_RESULTARG 28
 
 #define D3DTOP_DISABLE 1
 #define D3DTOP_SELECTARG1 2
 #define D3DTOP_MODULATE 4
-#define D3DTOP_BLENDCURRENTALPHA 16
+#define D3DTOP_MODULATE2X 5
+#define D3DTOP_BLENDTEXTUREALPHA 13
 #define D3DTA_DIFFUSE 0
 #define D3DTA_CURRENT 1
 #define D3DTA_TFACTOR 3
+#define D3DTA_TEMP 5
 #define D3DTSS_TCI_CAMERASPACEPOSITION 0x20000
 #define D3DTA_TEXTURE 2
 #define D3DTEXF_NONE 0
@@ -215,5 +225,5 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DTADDRESS_CLAMP 3
 #define D3DTTFF_DISABLE 0
 #define D3DTTFF_COUNT2 2
-#define D3DTTFF_COUNT3 3
+#define D3DTTFF_COUNT4 4
 #define D3DTTFF_PROJECTED 256

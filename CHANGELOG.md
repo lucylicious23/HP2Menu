@@ -2,22 +2,23 @@
 
 Version 0.34.1 is the first public release. The versions before it were development builds.
 
-## 0.37
+## 0.38
+
+This version also holds everything from 0.37, a test build that was not released.
 
 New:
 
+- Every car has working headlights and tail lights: the 24 drivable cars, their police versions and all traffic. The PC version keeps the headlights off, and most models have no data for them. The menu draws them with the game's own lamp function at the lamps of each model. Traffic also gets brake lights, which it lacks in the PC version.
 - Headlights light up the track in the dark. The game has no such light, so the menu draws the lit part of the road, trees and walls a second time with the track's own textures. The light bars of police cars colour their surroundings red and blue, and the horn switches to high beam for a moment. There are no shadows from this light, and cars are not lit by it.
-- Cops can be wrecked (off by default), as in the PlayStation 2 version. Hard hits against cars and walls wear a police car down until it stops with a smoking engine. When the last one is out, the pursuit ends at once. Fitting lines from the game's own radio recordings play with it.
+- Cops can be wrecked (off by default), as in the PlayStation 2 version. Hard hits against cars and walls wear a police car down until it stops with a smoking engine. Your own hits count in full, accidents without you only a third. When the last one is out, the pursuit ends at once. Fitting lines from the game's own radio recordings play with it.
 - Spike strips without a roadblock: drop one behind you or put one ahead of you. Cops get flat tyres from them too.
-- The helicopter can drop spike strips in front of you, with its barrels or instead of them.
+- The helicopter can throw spike strips in front of you, with its barrels or instead of them. A strip falls out of the helicopter about six seconds ahead of you, one at a time.
 
 Fixed:
 
-- After an arrest in Free Run the car no longer stays stuck behind the cinema bars. You carry on driving.
-- *Repair* and *Indestructible* also stop the smoke from the engine.
+- After an arrest in Free Run the car no longer stays stuck behind the cinema bars.
+- *Repair* and *Indestructible* also stop the smoke from the engine. *Indestructible* now protects the tyres from spike strips as well.
 - Braking on snow and wet roads loses only as much grip as the setting says. Until now a braking car lost a good deal more.
-
-Nothing in this version has been tried in the game yet.
 
 ## 0.36
 

@@ -19,7 +19,7 @@ call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x86 >nul || exit /b 1
 cd /d "%~dp0"
 if not exist build mkdir build
 cl /nologo /MP /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /Fobuild\ /Fdbuild\ /LD ^
-   src\dllmain.cpp src\util.cpp src\renderer.cpp src\menu.cpp src\input.cpp src\game.cpp src\hooks.cpp src\features.cpp src\screenshot.cpp src\autopilot.cpp src\world.cpp src\snowcover.cpp src\bakedlight.cpp src\roadlight.cpp src\copwreck.cpp src\spikes.cpp src\cinema.cpp src\replay.cpp src\physics.cpp src\audio.cpp src\overlay3d.cpp src\pad.cpp ^
+   src\dllmain.cpp src\util.cpp src\renderer.cpp src\menu.cpp src\input.cpp src\game.cpp src\hooks.cpp src\features.cpp src\screenshot.cpp src\autopilot.cpp src\world.cpp src\snowcover.cpp src\bakedlight.cpp src\roadlight.cpp src\carlamps.cpp src\copwreck.cpp src\spikes.cpp src\cinema.cpp src\replay.cpp src\physics.cpp src\audio.cpp src\overlay3d.cpp src\pad.cpp ^
    /link /OUT:build\HP2Menu.asi /IMPLIB:build\HP2Menu.lib user32.lib gdi32.lib
 if errorlevel 1 exit /b 1
 

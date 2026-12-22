@@ -15,7 +15,6 @@
 // data on a picture's 'i' chunk (0x5E6E30 / 0x555410): "USED", then width +4, height +8, levels +0xC, format +0x14,
 // Direct3D texture +0x18 (managed, so it can be locked), pixels in memory +0x2C.
 namespace snowcover {
-float shadeGrey = 200.0f;
 
 namespace {
 
@@ -44,7 +43,7 @@ void Whiten(float& r, float& g, float& b, int cls, float s) {
         float grey = l * 255.0f, k = s * (cls == snowtab::TREE ? 0.92f : 0.6f);
         r += (grey - r) * k, g += (grey - g) * k, b += (grey - b) * k;
     }
-    if (cls == snowtab::SHADE) {  // sunny and shaded parts meet at the same grey
+    if (cls == snowtab::SHADE) {  // towards white = no shadow: the road beside it has no such picture, and its colours fit exactly there
         r += (shadeGrey - r) * s, g += (shadeGrey - g) * s, b += (shadeGrey - b) * s;
         return;
     }
@@ -128,17 +127,6 @@ int Write(uintptr_t sh, int cls, int step) {
         util::Log("Schnee: Texturen im Format %s, %d Stufen", dxt ? (d3 ? "DXT3" : "DXT1") : pl ? "ohne DXT" : "unbekannt - bleiben wie sie sind", levels);
     }
     if (!dxt && !pl) return 0;
-    if (cls == snowtab::SHADE) {  // every shadow picture fades to its own mean: next to it lies road without one
-        unsigned sum = 0, n = 0;
-        if (d3) {
-            for (int b = (w + 3) / 4 * ((h + 3) / 4); n < (unsigned)b * 16; src += 16)
-                for (int k = 0; k < 8; ++k) sum += (src[k] & 15) + (src[k] >> 4), n += 2;
-            src -= n;
-            shadeGrey = sum * 17.0f / n;
-        } else {
-            shadeGrey = 200.0f;
-        }
-    }
     int total = 0;
     int gw = fmt == DXT1 ? (w + 3) / 4 : w, gh = fmt == DXT1 ? (h + 3) / 4 : h;  // the level sizes as the game counts them (0x5E7C00)
     int gbytes = pl ? pl->bytes : d3 ? 1 : 8;
