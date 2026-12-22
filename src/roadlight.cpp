@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "d3d8min.h"
 #include "util.h"
@@ -27,7 +29,7 @@ constexpr int MATERIALS = 4, MAX_OPS = 48, MAX_LIGHTS = 16;
 constexpr float SKY_SIZE = 2500.0f;
 
 // how the beam opens: tangents of the angles to the side, up and down
-constexpr float SIDE = 0.85f, TOP = 0.15f, BOTTOM = 0.38f;
+constexpr float SIDE = 0.85f, TOP = 0.34f, BOTTOM = 0.38f;
 constexpr int COOKIE_W = 128, COOKIE_H = 256, FADE_W = 128;
 constexpr float NEARER = 4e-6f;  // the place comes from the same sum as in the game's program; this is for safety only
 
@@ -47,9 +49,18 @@ int g_other = 0, g_frames = 0, g_reports = 0;
 HRESULT g_hr = S_OK;
 
 IDirect3DDevice8* g_dev = nullptr;  // owner of the following
-IDirect3DTexture8 *g_cookie = nullptr, *g_fade = nullptr, *g_disc = nullptr;
+IDirect3DTexture8 *g_cookie = nullptr, *g_fade = nullptr, *g_disc = nullptr, *g_flat = nullptr;
 DWORD g_programs[MATERIALS] = {}, g_saved = 0;
 bool g_noPrograms = false;
+
+// the light check: what became of every part
+enum Fate { LIT, FAR_AWAY, OTHER_VIEW, OTHER_KIND, SKY, BROKEN, FATES };
+const char* const kFate[FATES] = {"lit", "far", "view", "kind", "sky", "broken"};
+struct Note { int fate, id, material, lit; unsigned fvf, count; int frames, stride; uintptr_t rm, block, vb, src; Part p; HRESULT hr; float view[2]; bool odd; DWORD state[13]; };
+constexpr DWORD kNoted[13] = {7, 14, 23, 27, 19, 20, 15, 24, 22, 47, 28, 9, 153};  // depth on, written, how; blending x3; alpha test x2; culling, bias, fog, shading, software vertices
+int g_check = CHECK_OFF, g_id = 0, g_lastFates[FATES] = {}, g_fates[FATES] = {};
+bool g_note = false;
+std::vector<Note> g_notes, g_lastNotes;
 
 int MaterialOf(unsigned fvf) { return fvf == FVF_ONE ? 0 : fvf == FVF_SHADE ? 1 : fvf == FVF_BLEND ? 2 : fvf == FVF_BLEND_SHADE ? 3 : -1; }
 
@@ -60,17 +71,33 @@ float Smooth(float a, float b, float x) {
 }
 float Bell(float x, float w) { return std::exp(-(x / w) * (x / w)); }
 
+bool Sane(const float* lo, const float* hi) {
+    for (int a = 0; a < 3; ++a)
+        if (!(lo[a] > -20000.0f && hi[a] < 20000.0f && lo[a] <= hi[a])) return false;
+    return true;
+}
+
 const Bounds& BoundsOf(uintptr_t src, int count, int stride) {
     uint32_t probe = *(uint32_t*)src ^ *(uint32_t*)(src + 8) * 31u ^ *(uint32_t*)(src + (count - 1) * stride) * 17u;
     if (g_bounds.size() > 20000) g_bounds.clear();
     Bounds& b = g_bounds[src];
     if (b.count == count && b.probe == probe) return b;
     b.count = count, b.probe = probe;
-    for (int a = 0; a < 3; ++a) b.lo[a] = 1e9f, b.hi[a] = -1e9f;
+    // Written out by hand on purpose. With std::min and std::max on b.lo[a] and b.hi[a] in a loop over the three axes the
+    // 32-bit compiler (19.44, /O2) keeps one register for all three and compares x and y with the limit of z. The boxes came
+    // out too small or empty, and parts of the road stayed dark (v0.37 and v0.38).
+    float x0 = 1e9f, y0 = 1e9f, z0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z1 = -1e9f;
     for (int i = 0; i < count; ++i) {
         const float* p = (const float*)(src + i * stride);
-        for (int a = 0; a < 3; ++a) b.lo[a] = (std::min)(b.lo[a], p[a]), b.hi[a] = (std::max)(b.hi[a], p[a]);
+        float x = p[0], y = p[1], z = p[2];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
     }
+    b.lo[0] = x0, b.lo[1] = y0, b.lo[2] = z0, b.hi[0] = x1, b.hi[1] = y1, b.hi[2] = z1;
     return b;
 }
 
@@ -79,9 +106,11 @@ const Bounds& BoundsOf(uintptr_t src, int count, int stride) {
 float BeamAt(float side, float height) {  // tangents of the angles to the axis of the lamps
     float hot = Bell(side - 0.09f, 0.16f) + Bell(side + 0.09f, 0.16f), wide = Bell(side, 0.50f);
     float across = 0.55f * (std::min)(hot, 1.25f) + 0.45f * wide;
+    // Dipped light gets weaker above the height of the lamps, but it does not end there: a road that climbs in front of the
+    // car stands above that line from its first metre on.
     float v = height < -0.012f ? 0.42f + 0.58f * std::exp((height + 0.012f) / 0.14f)  // the road right in front of the car: less
-                               : 0.90f * Bell(height + 0.012f, 0.040f) + 0.10f;       // dipped light ends at the height of the lamps
-    float edge = Smooth(0.0f, 0.16f, SIDE - std::fabs(side)) * Smooth(0.0f, 0.05f, TOP - height) * Smooth(0.0f, 0.12f, BOTTOM + height);
+                               : 0.58f * Bell(height + 0.012f, 0.060f) + 0.42f * (1.0f - Smooth(0.0f, TOP + 0.012f, height + 0.012f));
+    float edge = Smooth(0.0f, 0.16f, SIDE - std::fabs(side)) * Smooth(0.0f, 0.08f, TOP - height) * Smooth(0.0f, 0.12f, BOTTOM + height);
     return Clamp01(across * v * edge);
 }
 
@@ -152,7 +181,7 @@ bool MakePrograms(IDirect3DDevice8* d) {
 }
 
 bool Prepare(IDirect3DDevice8* d) {
-    if (d != g_dev) g_cookie = g_fade = g_disc = nullptr, g_saved = 0, g_noPrograms = false, memset(g_programs, 0, sizeof(g_programs)), g_dev = d;  // the old ones went with the old device
+    if (d != g_dev) g_cookie = g_fade = g_disc = g_flat = nullptr, g_saved = 0, g_noPrograms = false, memset(g_programs, 0, sizeof(g_programs)), g_dev = d;  // the old ones went with the old device
     if (!g_cookie)
         g_cookie = Picture(d, COOKIE_W, COOKIE_H, [](int x, int y) {
             if (x == 0 || y == 0 || x == COOKIE_W - 1 || y == COOKIE_H - 1) return 0.0f;
@@ -170,6 +199,7 @@ bool Prepare(IDirect3DDevice8* d) {
             float a = (x + 0.5f) / 32.0f - 1.0f, b = (y + 0.5f) / 32.0f - 1.0f, r = std::sqrt(a * a + b * b);
             return r >= 0.96f ? 0.0f : (1.0f - r) * (1.0f - r) * Smooth(0.0f, 0.10f, r + 0.05f);
         });
+    if (!g_flat) g_flat = Picture(d, 4, 4, [](int, int) { return 1.0f; });
     if (!g_programs[0] && !g_noPrograms) g_noPrograms = !MakePrograms(d);
     return g_cookie && g_fade && g_disc && !g_noPrograms;
 }
@@ -217,8 +247,8 @@ bool Reaches(const Lamp& f, const Part& p) {
     const Light& l = f.l;
     float c[3], r = l.range;
     for (int i = 0; i < 3; ++i) c[i] = f.p[i];
-    if (l.kind == BEAM) {
-        r = l.range * 0.62f;
+    if (l.kind == BEAM) {  // some metres more than needed: a part too many costs little, one too few is a black box
+        r = l.range * 0.68f + 10.0f;
         for (int i = 0; i < 3; ++i) c[i] += f.f[i] * l.range * 0.5f;
     }
     float lo[3], hi[3];
@@ -245,7 +275,7 @@ bool Reaches(const Lamp& f, const Part& p) {
             float q[3] = {(k & 1 ? hi : lo)[0] - f.p[0], (k & 2 ? hi : lo)[1] - f.p[1], (k & 4 ? hi : lo)[2] - f.p[2]};
             best = (std::max)(best, Dot(q, f.f));
         }
-        if (best < 0.0f) return false;
+        if (best < -1.0f) return false;
     }
     return true;
 }
@@ -262,7 +292,7 @@ void Stage(IDirect3DDevice8* d, DWORD s, DWORD cop, DWORD c1, DWORD c2, DWORD ao
 
 // Everything that differs from the game's own state, apart from the numbers of the single light.
 void Setup(IDirect3DDevice8* d, int material) {
-    static const DWORD kStates[][2] = {{D3DRS_ZENABLE, TRUE}, {D3DRS_ZFUNC, D3DCMP_LESSEQUAL}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_FOGCOLOR, 0},
+    static const DWORD kStates[][2] = {{D3DRS_ZFUNC, D3DCMP_LESSEQUAL}, {D3DRS_ZWRITEENABLE, FALSE}, {D3DRS_FOGCOLOR, 0},
         {D3DRS_SPECULARENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_COLORWRITEENABLE, 7}, {D3DRS_ALPHABLENDENABLE, TRUE},
         {D3DRS_DESTBLEND, D3DBLEND_ONE}, {D3DRS_BLENDOP, D3DBLENDOP_ADD}, {D3DRS_ALPHAREF, 16}, {D3DRS_ALPHAFUNC, D3DCMP_GREATER}};
     for (auto& s : kStates) d->SetRenderState(s[0], s[1]);
@@ -304,7 +334,7 @@ void SetLamp(IDirect3DDevice8* d, const Lamp& f, const Part& p) {
     }
     c[5][0] = NEARER;
     d->SetVertexShaderConstant(MY_CONST, c, 6);
-    d->SetTexture(4, f.l.kind == BEAM ? g_cookie : g_disc);
+    d->SetTexture(4, f.l.kind != BEAM ? g_disc : g_check == CHECK_FLAT ? g_flat : g_cookie);
     d->SetRenderState(D3DRS_TEXTUREFACTOR, f.colour);
 }
 
@@ -316,14 +346,38 @@ bool MakeSaved(IDirect3DDevice8* d) {
     if (FAILED(d->BeginStateBlock())) return false;
     Setup(d, 0);
     SetLamp(d, kLamp, kPart);
+    d->SetRenderState(D3DRS_FOGENABLE, TRUE);  // Paint changes it
     if (FAILED(d->EndStateBlock(&g_saved))) g_saved = 0;
     return g_saved != 0;
 }
 
+// The light check: the part once more in one colour, added to the picture or in place of it. own = with the vertex program of
+// the light, otherwise with the one the game has just used.
+void Paint(IDirect3DDevice8* d, const Part& p, int material, DWORD colour, bool own, bool replace) {
+    DWORD vs = 0, ps = 0;
+    bool know = SUCCEEDED(d->GetVertexShader(&vs)) && SUCCEEDED(d->GetPixelShader(&ps));
+    if (!know || !Prepare(d) || !MakeSaved(d) || (own && (material < 0 || !g_lampN))) return;
+    d->CaptureStateBlock(g_saved);
+    Setup(d, material < 0 ? 1 : material);
+    if (own) SetLamp(d, g_lamps[0], p);
+    else d->SetVertexShader(vs);
+    d->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+    d->SetTextureStageState(0, D3DTSS_RESULTARG, D3DTA_CURRENT);
+    d->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    d->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    d->SetRenderState(D3DRS_TEXTUREFACTOR, 0xFF000000u | colour);
+    d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_DESTBLEND, replace ? D3DBLEND_ZERO : D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_FOGENABLE, FALSE);
+    d->DrawIndexedPrimitive(p.prim, 0, p.verts, 0, p.prims);
+    d->ApplyStateBlock(g_saved);
+    d->SetVertexShader(vs), d->SetPixelShader(ps);
+}
+
+DWORD IdColour(int id) { return (DWORD)((id * 37 + 60) & 255) << 16 | (DWORD)(id & 255) << 8 | (DWORD)((id >> 8) * 64 + 40); }  // green + blue give the number
+
+// What becomes of a part, and the light for it.
 void CollectPart(uintptr_t rm, uintptr_t block) {
-    // the mirror picture of the paint, the sky and the rear view are drawn with cameras of their own: not wanted here
-    const float *view = (const float*)kView, *world = (const float*)(*(uintptr_t*)kWorldVp + VP_VIEW);
-    if (memcmp(view, world, 64)) return;
     int variant = *(int*)(rm + RM_VARIANTS);
     uint32_t* c = (*(uint32_t***)(rm + RM_STREAMS))[variant < 0 ? 0 : **(short**)(block + 8 + variant * 8)];
     uint32_t* vtx = nullptr;
@@ -332,38 +386,86 @@ void CollectPart(uintptr_t rm, uintptr_t block) {
         if (*c >> 16 == 4) vtx = c;
         if (*c >> 16 == 0x4B) return;  // cars and people
     }
-    if (!vtx) return;
-    int m = MaterialOf(vtx[3]);
-    if (m < 0 || (int)vtx[8] >= 0) {  // other vertices, or animated ones
-        ++g_other;
-        return;
+    // The mirror picture of the paint and the rear view look elsewhere: not wanted here. The camera only has to be about the
+    // same: light belongs to places, not to a view, and the numbers of the camera that drew the part are still set.
+    const float *view = (const float*)kView, *world = (const float*)(*(uintptr_t*)kWorldVp + VP_VIEW);
+    float turn = 0.0f, shift = 0.0f;
+    if (memcmp(view, world, 64)) {
+        for (int i = 0; i < 12; ++i) turn = (std::max)(turn, std::fabs(view[i] - world[i]));
+        for (int i = 0; i < 3; ++i) {  // where the cameras stand
+            float a = 0.0f, b = 0.0f;
+            for (int k = 0; k < 3; ++k) a -= view[12 + k] * view[i * 4 + k], b -= world[12 + k] * world[i * 4 + k];
+            shift = (std::max)(shift, std::fabs(a - b));
+        }
+        if (!(turn < 0.6f && shift < 20.0f)) {
+            ++g_fates[OTHER_VIEW];
+            return;  // not even painted: this is another picture
+        }
     }
+    bool same = turn < 0.05f && shift < 3.0f;
+    IDirect3DDevice8* d = *(IDirect3DDevice8**)kDevice;
+    if (!d) return;
     if (!g_open) {
         static Light lights[MAX_LIGHTS];
         g_open = true;
         SetLights(lights, g_source(lights, MAX_LIGHTS));
     }
-    if (!g_lampN) return;
     Part p = {};
-    p.fvf = vtx[3], p.prim = *(unsigned*)kPrimType, p.verts = *(unsigned*)kVerts, p.prims = *(unsigned*)kPrims;
-    if (p.verts == 0 || p.verts > 65535 || p.prims == 0 || p.prims > 100000 || p.prim < 4 || p.prim > 6) return;
-    uintptr_t list = vtx[4], vb = list && list != 0xFFFFFFFF ? *(uintptr_t*)(list + 4) : 0, src = vb ? *(uintptr_t*)(vb + VB_SOURCE) : 0;
-    int stride = vb ? *(int*)(vb + VB_STRIDE) : 0, bytes = vb ? *(int*)(vb + VB_BYTES) : 0;
-    if (src && stride >= 16 && stride <= 64 && bytes >= stride) {
-        const Bounds& b = BoundsOf(src, bytes / stride, stride);
-        if ((std::max)((std::max)(-b.lo[0], b.hi[0]), (std::max)(-b.lo[2], b.hi[2])) > SKY_SIZE) return;
-        memcpy(p.lo, b.lo, 12), memcpy(p.hi, b.hi, 12);
-    } else {  // size unknown: drawn for every light
-        for (int i = 0; i < 3; ++i) p.lo[i] = -1e6f, p.hi[i] = 1e6f;
+    p.prim = *(unsigned*)kPrimType, p.verts = *(unsigned*)kVerts, p.prims = *(unsigned*)kPrims;
+    bool drawn = p.verts > 0 && p.verts <= 65535 && p.prims > 0 && p.prims <= 100000 && p.prim >= 4 && p.prim <= 6;
+    int m = -1, fate = OTHER_KIND, stride = 0, bytes = 0;
+    uintptr_t vb = 0, src = 0;
+    bool odd = false;
+    if (vtx) {
+        p.fvf = vtx[3], m = MaterialOf(p.fvf);
+        uintptr_t list = vtx[4];
+        vb = list && list != 0xFFFFFFFF ? *(uintptr_t*)(list + 4) : 0, src = vb ? *(uintptr_t*)(vb + VB_SOURCE) : 0;
+        stride = vb ? *(int*)(vb + VB_STRIDE) : 0, bytes = vb ? *(int*)(vb + VB_BYTES) : 0;
+        if ((int)vtx[8] >= 0) m = -1;  // animated
+        for (int i = 0; i < 3; ++i) p.lo[i] = -1e6f, p.hi[i] = 1e6f;  // size unknown: drawn for every light
+        if (m >= 0 && src && stride >= 16 && stride <= 64 && bytes >= stride) {
+            const Bounds& b = BoundsOf(src, bytes / stride, stride);
+            odd = !Sane(b.lo, b.hi);
+            if (!odd) memcpy(p.lo, b.lo, 12), memcpy(p.hi, b.hi, 12);
+        }
     }
     memcpy(p.model, (const void*)kModel, 64);
     static const float I[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     for (int i = 0; i < 16; ++i) p.moved = p.moved || std::fabs(p.model[i] - I[i]) > 1e-6f;
-    ++g_parts, ++g_count[m].seen;
-    if (!*(uintptr_t*)kTextures) ++g_count[m].noPicture;
-    IDirect3DDevice8* d = *(IDirect3DDevice8**)kDevice;
-    int lit = d ? LightPart(d, p) : 0;
-    g_drawn += lit, g_count[m].lit += lit > 0, g_count[m].failed += FAILED(g_hr);
+    Note n = {};
+    if (g_note)
+        for (int i = 0; i < 13; ++i) d->GetRenderState((D3DRENDERSTATETYPE)kNoted[i], &n.state[i]);
+    int lit = 0;
+    g_hr = S_OK;
+    if (m < 0 || !drawn) {
+        ++g_other;
+    } else if (!same) {
+        fate = OTHER_VIEW;
+    } else if (p.hi[0] < 1e5f && (std::max)((std::max)(-p.lo[0], p.hi[0]), (std::max)(-p.lo[2], p.hi[2])) > SKY_SIZE) {
+        fate = SKY;
+    } else {
+        ++g_parts, ++g_count[m].seen;
+        if (!*(uintptr_t*)kTextures) ++g_count[m].noPicture;
+        lit = g_lampN ? LightPart(d, p) : 0;
+        g_drawn += lit, g_count[m].lit += lit > 0, g_count[m].failed += FAILED(g_hr);
+        fate = FAILED(g_hr) ? BROKEN : lit ? LIT : FAR_AWAY;
+    }
+    ++g_fates[fate];
+    int id = ++g_id;
+    if (g_check == CHECK_PARTS && drawn) {
+        static const DWORD kColour[FATES] = {0x004800, 0x000060, 0x505000, 0x600000, 0x500050, 0x606060};
+        Paint(d, p, m, odd ? 0x005050 : kColour[fate], false, false);
+    } else if (g_check == CHECK_DEPTH && m >= 0 && drawn) {
+        Paint(d, p, m, 0x500000, false, false);  // red: what the game has drawn; green on it: where the light may go
+        Paint(d, p, m, 0x005000, true, false);
+    } else if (g_check == CHECK_IDS && drawn) {
+        Paint(d, p, m, IdColour(id), false, true);
+    }
+    if (g_note && g_notes.size() < 4000) {
+        n.fate = fate, n.id = id, n.material = m, n.lit = lit, n.fvf = p.fvf, n.count = stride > 0 ? bytes / stride : 0, n.frames = vtx ? (int)vtx[8] : 0, n.stride = stride;
+        n.rm = rm, n.block = block, n.vb = vb, n.src = src, n.p = p, n.hr = g_hr, n.view[0] = turn, n.view[1] = shift, n.odd = odd;
+        g_notes.push_back(n);
+    }
 }
 
 void Report() {  // what became of the parts, summed over some pictures; a few times per start
@@ -398,6 +500,38 @@ void EndWorld() {
     if (Wanted()) Report();
     g_lastParts = g_parts, g_lastDrawn = g_drawn;
     g_parts = g_drawn = 0, g_open = false;
+    memcpy(g_lastFates, g_fates, sizeof(g_fates)), memset(g_fates, 0, sizeof(g_fates));
+    if (g_note) g_lastNotes.swap(g_notes);
+    g_notes.clear(), g_id = 0;
+}
+
+void SetCheck(int mode) { g_check = mode < 0 || mode >= CHECKS ? CHECK_OFF : mode; }
+
+void Record(bool on) { g_note = on; }
+
+std::string Records() {
+    std::string s;
+    char b[640];
+    for (int k = 0; k < g_lampN; ++k) {
+        const Light& l = g_lamps[k].l;
+        sprintf_s(b, "lamp %d kind %d at %.2f %.2f %.2f fwd %.4f %.4f %.4f up %.4f %.4f %.4f range %.1f colour %.3f %.3f %.3f\n", k, l.kind, l.pos[0], l.pos[1], l.pos[2],
+                  l.fwd[0], l.fwd[1], l.fwd[2], l.up[0], l.up[1], l.up[2], l.range, l.colour[0], l.colour[1], l.colour[2]);
+        s += b;
+    }
+    s += "id fate material lit | format vertices(buffer/drawn) primitives type frames | size lo..hi (z as in the renderer) | moved view(turn,shift) odd hr | render method, block, buffer, source | depth write func blend src dst atest aref cull bias fog shade software\n";
+    for (const Note& n : g_lastNotes) {
+        sprintf_s(b, "%d %s %d %d | %03X %u/%u %u %u %d | %.1f %.1f %.1f .. %.1f %.1f %.1f | %d %.4f %.2f %d %08X | %08X %08X %08X %08X |", n.id, kFate[n.fate], n.material, n.lit, n.fvf, n.count,
+                  n.p.verts, n.p.prims, n.p.prim, n.frames, n.p.lo[0], n.p.lo[1], n.p.lo[2], n.p.hi[0], n.p.hi[1], n.p.hi[2], n.p.moved, n.view[0], n.view[1], n.odd, (unsigned)n.hr,
+                  (unsigned)n.rm, (unsigned)n.block, (unsigned)n.vb, (unsigned)n.src);
+        s += b;
+        for (DWORD v : n.state) sprintf_s(b, " %u", (unsigned)v), s += b;
+        if (n.p.moved) {
+            s += " | model";
+            for (float v : n.p.model) sprintf_s(b, " %.3f", v), s += b;
+        }
+        s += "\n";
+    }
+    return s;
 }
 
 bool SetLights(const Light* l, int n) {
@@ -423,7 +557,7 @@ int LightPart(IDirect3DDevice8* d, const Part& p) {
     DWORD vs = 0, ps = 0;
     bool know = false;
     for (int k = 0; k < g_lampN; ++k) {
-        if (!Reaches(g_lamps[k], p)) continue;
+        if (g_check == CHECK_NONE || (g_check != CHECK_ALL && !Reaches(g_lamps[k], p))) continue;
         if (!lit) {
             know = SUCCEEDED(d->GetVertexShader(&vs)) && SUCCEEDED(d->GetPixelShader(&ps));  // first: recording a block confuses d3d8to9
             bool ready = Prepare(d) && MakeSaved(d);
@@ -450,6 +584,6 @@ void OnLostDevice() {
     g_saved = 0;
 }
 
-State Info() { return {g_failed, g_lampN, g_lastParts, g_lastDrawn}; }
+State Info() { return {g_failed, g_lampN, g_lastParts, g_lastDrawn, g_lastFates[FAR_AWAY], g_lastFates[OTHER_KIND], g_lastFates[SKY]}; }
 
 }  // namespace roadlight

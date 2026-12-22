@@ -1,6 +1,6 @@
 # HP2Menu features
 
-Status of each area as of version 0.38:
+Status of each area as of version 0.39:
 
 - **Tested**: tried in the running game and works.
 - **Partly tested**: works in testing, with the open points listed.
@@ -32,7 +32,7 @@ HP2Menu builds on the game's own systems. Effects, sounds, cars and camera place
 | Feature | Status |
 |---|---|
 | Boost in the driving direction, jump | Tested |
-| Repair, indestructible, wreck, through the game's damage function. The first two also stop the engine smoke, and indestructible protects the tyres from spike strips. | Tested. The protection of the tyres is new in 0.38 and untested. |
+| Repair, indestructible, wreck, through the game's damage function. The first two also stop the engine smoke, and indestructible protects the tyres from spike strips. | Tested. |
 | Back onto the road, instant stop, launch | Tested |
 | Stunts: flip upright, turn around, pirouette | Tested |
 | Stunts: drive on two wheels | Partly tested. The car tips onto two wheels but is hard to drive. |
@@ -137,9 +137,9 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 |---|---|
 | Arrests: normal, bar fills without an arrest, or impossible | Tested |
 | Spike strips off, helicopter drops nothing | Partly tested |
-| Helicopter drops spike strips in front of your car, with its barrels or instead of them, as in the PlayStation 2 version. It falls out of the helicopter and lands about six seconds ahead of you, one at a time. | Partly tested. In the test of 0.37 the strips appeared out of nowhere and too close; the new throw in 0.38 is untested. |
-| Spike strips without a roadblock, behind you or ahead of you. Opponents, cops and you get flat tyres from them. The game has two strips per race and shares them with the roadblocks. | Partly tested. Cops get flat tyres from them. Police cars that the game uses again now come back with fresh tyres (0.38, untested). |
-| Cops can be wrecked, as in the PlayStation 2 version: hard hits against cars and walls add up until a police car stops with a smoking engine. Accidents without you count a third. The pursuit ends when the last one is out. Three levels of toughness, with fitting lines from the game's radio recordings. Off by default. | Partly tested. In the test of 0.37 the cops fell apart at every road sign; the new damage rule in 0.38 is untested. |
+| Helicopter drops spike strips in front of your car, with its barrels or instead of them, as in the PlayStation 2 version. It falls out of the helicopter and lands about six seconds ahead of you, one at a time. | Tested. |
+| Spike strips without a roadblock, behind you or ahead of you. Opponents, cops and you get flat tyres from them. The game has two strips per race and shares them with the roadblocks. | Tested. Cops get flat tyres from them. Police cars that the game uses again come back with fresh tyres. |
+| Cops can be wrecked, as in the PlayStation 2 version: hard hits against cars and walls add up until a police car stops with a smoking engine. Nudges hardly count, crashes into other cars and roadblocks almost in full. Without your doing no wall finishes a police car off. The pursuit ends when the last one is out. Three levels of toughness, with fitting lines from the game's radio recordings. Off by default. | Partly tested. Wrecking works. The damage in 0.38 was uneven, and some cops broke down long after the crash; the new rule in 0.39 is untested. |
 | Start a pursuit, call backup, roadblock or helicopter | Tested |
 | Helicopter without a pursuit and without police in the race, for example in Free Run. It stays until you send it away. Only on tracks that have one. | Tested. It follows you in reverse too. While your car stands still it can drop its barrels on the same spot again and again. |
 | Police in Free Run and in single races without police: from the next race start, the game prepares its normal police of six patrol cars and two roadblock cars. At most five opponents then take part, as in every race with police. | Tested, including an arrest in Free Run. |
@@ -178,8 +178,9 @@ A replay plays back the recorded inputs, so the car has to drive exactly as in t
 | Traffic density and direction, redistribute traffic | Tested. Density has little visible effect because the traffic pool is small. |
 | Car detail level at distance (2x, 4x or always full) | Tested |
 | The game's 19 particle effects (sparks, fire, explosion, smoke bomb, glass) on any car, once or continuous | Tested |
-| Headlights (switched off in the PC version) for your car or all cars, and red tail lights with them. They work on all 41 models, traffic and police cars included; flash on horn. Traffic also gets brake lights, which it lacks in the PC version. | Partly tested. The headlights of ten models worked before; the lamps of all other cars are new in 0.38 and untested. |
-| Headlights light up the track in the dark, with an adjustable range and brightness. Light bars of police cars colour their surroundings. The menu draws the lit parts of the track a second time with their own textures. No shadows, and cars are not lit. | Partly tested. In the test of 0.37 the light was missing on parts of the tracks and showed dark boxes; the new method in 0.38 is untested. |
+| Headlights (switched off in the PC version) for your car or all cars, and red tail lights with them. They work on all 41 models, traffic and police cars included; flash on horn. Traffic also gets brake lights, which it lacks in the PC version. | Tested. |
+| Headlights light up the track in the dark, with an adjustable range and brightness. Light bars of police cars colour their surroundings. The menu draws the lit parts of the track a second time with their own textures. No shadows, and cars are not lit. | Partly tested. In the tests of 0.37 and 0.38 the light was missing on parts of the tracks. The cause is found and fixed in 0.39, which has not been tried in the game yet. |
+| Test view and test pictures for that light: colours every part of the track by what became of it, and saves seven small pictures and a list with every screenshot. Off by default. | Untested. |
 | Police lights without siren | Tested |
 | Gravity 0.1x to 3x | Tested |
 | Gravity direction: sideways, forward, backward, up, weightless or tilted | Tested |

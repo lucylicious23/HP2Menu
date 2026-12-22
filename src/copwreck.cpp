@@ -4,6 +4,7 @@
 #include "replay.h"
 #include "util.h"
 #include <windows.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -46,6 +47,7 @@ struct Slot {
     bool forced = false;    // from the menu
     bool wreck = false;
     int touched = -100000;  // when you last hit it
+    int placed = -100000;   // when the game last put the car somewhere else
     int hitTick = -100000;  // a crash lasts several steps: its hardest moment counts, once
     float peak = 0.0f;
     float at[3] = {};
@@ -108,35 +110,42 @@ uintptr_t CarOfBody(uintptr_t body) {
 // The record of a hit is part of the body (+0x25C). Its mass (+0x38) belongs to the pair: m1 m2 / (m1 + m2), so impulse / mass is
 // the speed at which the two met. Against a road sign that is the full speed of the car, although the car hardly feels it -
 // that is why the cops of v0.37 fell apart at every sign. What counts is how much speed the cop itself loses.
+// The damage grows with the square of it, like the energy of a crash: scratches add up to next to nothing, a crash at full speed
+// decides. In v0.38 it grew evenly, so two nudges and a wall were enough, while 90 km/h into a roadblock was not.
 void AddHit(Slot& s, const int* hit) {
-    static const float kMin[3] = {1.5f, 2.5f, 4.0f}, kFull[3] = {8.0f, 15.0f, 26.0f};  // m/s
+    static const float kMin[3] = {2.0f, 3.0f, 5.0f}, kFull[3] = {14.0f, 22.0f, 32.0f};  // m/s
     constexpr int kPushed = 4 * 60;     // so long after your hit a crash is your work
-    constexpr float kOwnFault = 0.3f;   // crashes without you count this much, and only the hard ones
+    constexpr int kSettle = 90;         // after the game has put the car somewhere else
+    constexpr float kOther = 0.8f;      // crashes with other cars, their own roadblocks included
+    constexpr float kAlone = 0.35f;     // walls and signs without you: they hurt, but a cop never finishes itself off
+    constexpr float kAloneMost = 0.75f;
     float impulse = 0.0f, up = 0.0f, mass = util::ReadOr<float>((uintptr_t)hit - BODY_HIT + BODY_MASS, 0.0f);
     memcpy(&impulse, hit + 1, 4);
     memcpy(&up, hit + 0x10, 4);
     if (!(mass > 100.0f) || !std::isfinite(impulse)) return;
     uintptr_t other = (uintptr_t)hit[0], car = CarOfBody(other);
-    if (!other && fabsf(up) > 0.7f) return;  // landing after a jump
+    if (!other && fabsf(up) > 0.5f) return;  // the ground: landing after a jump, a steep ramp
     int now = util::ReadOr<int>(game::kSimTick, 0), t = g_useTough < 0 ? 0 : g_useTough > 2 ? 2 : g_useTough;
     float dv = fabsf(impulse / mass);
     bool you = car && car == game::PlayerCar();
     if (you && dv > 0.7f) s.touched = now;
-    bool pushed = now - s.touched < kPushed;
-    float from = kMin[t] * (pushed ? 1.0f : 2.0f);
-    if (!(dv > from)) return;
-    float add = (dv - from) / (kFull[t] - kMin[t]) * (pushed ? 1.0f : kOwnFault);
+    bool pushed = now - s.touched < kPushed, duty = State(s.cop) == ON_DUTY;
+    if (now - s.placed < kSettle && !you) return;  // put onto the road by the game, sometimes into something
+    if (!duty && !pushed) return;                  // what happens on patrol does not count: a cop joins the pursuit unharmed
+    if (!(dv > kMin[t])) return;
+    float add = (dv * dv - kMin[t] * kMin[t]) / (kFull[t] * kFull[t] - kMin[t] * kMin[t]) * (pushed ? 1.0f : car ? kOther : kAlone);
     if (now - s.hitTick > 30) s.peak = 0.0f;
     s.hitTick = now;
     if (add <= s.peak) return;
-    s.meter += add - s.peak;
+    float most = pushed || car ? 1.0f : kAloneMost;
+    if (s.meter < most) s.meter = (std::min)(most, s.meter + add - s.peak);
     s.peak = add;
     s.byCar = car != 0;
-    if (s.meter > 1.0f) s.meter = 1.0f;
-    if (g_hitLog < 60) {
+    if (g_hitLog < 150) {
         ++g_hitLog;
-        util::Log("Cop-Schrott: %08X verliert %.1f m/s (%s%s), Schaden %.0f %%", (unsigned)s.cop, dv, you ? "du" : car ? "Auto" : other ? "Gegenstand" : "Wand",
-                  !you && pushed ? ", von dir gestoßen" : "", s.meter * 100.0f);
+        uintptr_t chase = ChaseOf(s.cop);
+        util::Log("Cop-Schrott: %08X verliert %.1f m/s (%s%s, Normale %.2f), Schaden %.0f %%, Dienst %d, Phase %d", (unsigned)s.cop, dv, you ? "du" : car ? "Auto" : other ? "Gegenstand" : "Wand",
+                  !you && pushed ? ", von dir gestoßen" : "", up, s.meter * 100.0f, State(s.cop), chase ? util::ReadOr<int>(chase + game::CH_PHASE, 0) : -1);
     }
 }
 
@@ -270,7 +279,10 @@ void FreshTyres(Slot& s) {
     if (!car || !game::CarPos(car, p)) return;
     float x = p[0] - s.at[0], y = p[1] - s.at[1], z = p[2] - s.at[2];
     bool moved = s.seen && x * x + y * y + z * z > 25.0f * 25.0f;  // no car drives 25 m in a sixtieth of a second: it was put elsewhere
-    if ((moved || !game::CarActive(car)) && game::FlatTyres(car)) game::RepairTyres(car, false);
+    if (moved || !game::CarActive(car)) {
+        s.placed = util::ReadOr<int>(game::kSimTick, 0);
+        if (game::FlatTyres(car)) game::RepairTyres(car, false);
+    }
     memcpy(s.at, p, sizeof(p));
     s.seen = true;
 }
@@ -308,7 +320,7 @@ void OnPostTick() {
     int tick = util::ReadOr<int>(game::kSimTick, 0);
     if (tick < lastTick) {  // a new race on the same track
         g_count = 0, g_hitLog = 0;
-        for (Slot& s : g_slot) s.touched = s.hitTick = -100000;
+        for (Slot& s : g_slot) s.touched = s.hitTick = s.placed = -100000;
     }
     lastTick = tick;
     for (int i = 0; i < kSlots; ++i) {
@@ -331,8 +343,14 @@ void OnPostTick() {
             s.meter = 0.0f, s.forced = false;
             continue;
         }
-        if (s.meter < 1.0f || st != ON_DUTY || (!g_useOn && !s.forced)) continue;
-        uintptr_t chase = ChaseOf(cop);
+        if (s.meter < 1.0f || (!g_useOn && !s.forced)) continue;
+        // A cop breaks down at the crash, or not at all. The pursuit it belongs to may still have to begin (you rammed a cop on
+        // patrol), so there is a short wait. In v0.38 there was no end to it: cops fell apart half a minute later, out of nowhere.
+        if (!s.forced && tick - s.hitTick > (tick - s.touched < 300 ? 240 : 30)) {
+            s.meter = 0.9f;
+            continue;
+        }
+        uintptr_t chase = st == ON_DUTY ? ChaseOf(cop) : 0;
         if (chase && util::ReadOr<int>(chase + game::CH_PHASE, 0) == 2) TakeOut(s, chase);
     }
 }

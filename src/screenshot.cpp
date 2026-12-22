@@ -26,6 +26,7 @@ struct Job {
     int w = 0, h = 0;
     std::wstring path;
     std::string name;
+    bool quiet = false;  // one of several: no message, does not count as busy
 };
 
 std::wstring FolderW() {
@@ -133,12 +134,13 @@ DWORD WINAPI Worker(void* p) {
         name = name.substr(0, name.size() - 3) + "bmp";
     }
     util::Log("Screenshot %dx%d -> %s (%s, %.0f ms)", j->w, j->h, name.c_str(), ok ? "ok" : "FEHLER", (util::Seconds() - t0) * 1000.0);
-    {
+    bool quiet = j->quiet;
+    if (!quiet) {
         std::lock_guard<std::mutex> lk(g_mx);
         g_results.push_back({name, ok});
     }
     delete j;
-    InterlockedExchange(&g_busy, 0);
+    if (!quiet) InterlockedExchange(&g_busy, 0);
     return 0;
 }
 
@@ -289,6 +291,30 @@ static void Capture(IDirect3DDevice8* dev) {
         delete j;
         InterlockedExchange(&g_busy, 0);
     }
+}
+
+bool SaveSmall(IDirect3DDevice8* dev, const std::string& path) {
+    Job* j = new Job;
+    const char* how = "";
+    if (!GrabSafe(dev, *j, how) || j->w < 4 || j->h < 4) {
+        delete j;
+        return false;
+    }
+    int w = j->w / 2, h = j->h / 2;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) memmove(&j->px[((size_t)y * w + x) * 3], &j->px[((size_t)y * 2 * j->w + x * 2) * 3], 3);
+    j->px.resize((size_t)w * h * 3);
+    j->w = w, j->h = h, j->quiet = true;
+    wchar_t wide[MAX_PATH] = {};
+    MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, wide, MAX_PATH - 1);
+    j->path = wide, j->name = path.substr(path.find_last_of('\\') + 1);
+    HANDLE th = CreateThread(nullptr, 0, Worker, j, 0, nullptr);
+    if (!th) {
+        delete j;
+        return false;
+    }
+    CloseHandle(th);
+    return true;
 }
 
 bool TakeResult(std::string& file, bool& ok) {

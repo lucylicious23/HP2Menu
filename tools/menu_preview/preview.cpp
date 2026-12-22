@@ -61,7 +61,7 @@ struct SoftDevice : IDirect3DDevice8 {
     ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
     ULONG STDMETHODCALLTYPE Release() override { return 1; }
     X(4) X(5) X(6) X(7) X(9) X(10) X(11) X(12) X(13) X(17) X(18) X(19) X(21) X(22) X(23) X(24) X(25) X(26) X(29) X(36) X(38) X(39)
-    X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(51) X(58) X(59) X(60) X(62) X(64) X(65) X(66) X(67) X(68)
+    X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) HRESULT STDMETHODCALLTYPE GetRenderState(D3DRENDERSTATETYPE, DWORD* v) override { return *v = 0, S_OK; } X(58) X(59) X(60) X(62) X(64) X(65) X(66) X(67) X(68)
     X(69) X(70) X(73) X(74) X(78) X(80) X(81) X(82) X(87) X(90) X(91) X(92) X(93) X(94) X(95) X(96)
 #undef X
     HRESULT STDMETHODCALLTYPE TestCooperativeLevel() override { return S_OK; }

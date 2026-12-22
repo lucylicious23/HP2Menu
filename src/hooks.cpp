@@ -82,8 +82,8 @@ void HookDevice(IDirect3DDevice8* dev) {
 HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D8* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
                                            D3DPRESENT_PARAMETERS* pp, IDirect3DDevice8** out) {
     HRESULT hr = oCreateDevice(d3d, adapter, type, focus, flags, pp, out);
-    util::Log("CreateDevice %ux%u %s -> %08X", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0,
-              (pp && pp->Windowed) ? "Fenster" : "Vollbild", (unsigned)hr);
+    util::Log("CreateDevice %ux%u %s -> %08X (Bild %d, Tiefe %d, Kantenglättung %d, Schalter %X)", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0,
+              (pp && pp->Windowed) ? "Fenster" : "Vollbild", (unsigned)hr, pp ? (int)pp->BackBufferFormat : 0, pp ? (int)pp->AutoDepthStencilFormat : 0, pp ? (int)pp->MultiSampleType : 0, (unsigned)flags);
     if (SUCCEEDED(hr) && out && *out) {
         HookDevice(*out);
         HookWindow(focus ? focus : (pp ? pp->hDeviceWindow : nullptr));

@@ -99,7 +99,7 @@ struct IDirect3DDevice8 : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE SetViewport(const D3DVIEWPORT8* vp) = 0;                                    // 40
     P_(41) P_(42) P_(43) P_(44) P_(45) P_(46) P_(47) P_(48) P_(49)
     virtual HRESULT STDMETHODCALLTYPE SetRenderState(D3DRENDERSTATETYPE s, DWORD v) = 0;                          // 50
-    P_(51)
+    virtual HRESULT STDMETHODCALLTYPE GetRenderState(D3DRENDERSTATETYPE s, DWORD* v) = 0;                         // 51
     virtual HRESULT STDMETHODCALLTYPE BeginStateBlock() = 0;                                                      // 52
     virtual HRESULT STDMETHODCALLTYPE EndStateBlock(DWORD* token) = 0;                                            // 53
     virtual HRESULT STDMETHODCALLTYPE ApplyStateBlock(DWORD token) = 0;                                           // 54
@@ -187,6 +187,7 @@ struct IDirect3DDevice8 : IUnknown {
 #define D3DCMP_LESSEQUAL 4
 #define D3DCMP_GREATER 5
 #define D3DCMP_ALWAYS 8
+#define D3DBLEND_ZERO 1
 #define D3DBLEND_ONE 2
 #define D3DBLEND_DESTCOLOR 9
 #define D3DBLENDOP_ADD 1

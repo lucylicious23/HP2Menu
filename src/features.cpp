@@ -13,6 +13,7 @@
 #include "copwreck.h"
 #include "spikes.h"
 #include "input.h"
+#include "lightcheck.h"
 #include "menu.h"
 #include "renderer.h"
 #include <algorithm>
@@ -206,6 +207,9 @@ void LoadSettings() {
         int lp = (int)GetPrivateProfileIntA("World", "LampLightPercent", 100, g_ini), lr = (int)GetPrivateProfileIntA("World", "LampReach", 60, g_ini);
         world::lamps.power = (lp < 0 ? 0 : lp > 200 ? 200 : lp) / 100.0f;
         world::lamps.reach = (float)(lr < 20 ? 20 : lr > 150 ? 150 : lr);
+        lightcheck::withShot = GetPrivateProfileIntA("World", "LightCheck", 0, g_ini) != 0;
+        std::string folder = g_ini;
+        lightcheck::Init((folder.substr(0, folder.find_last_of('\\') + 1) + "HP2Menu_Light").c_str());
     }
     {  // the look of the rain (on / off is not kept, like the day cycle and the storm)
         auto RF = [](const char* k, float d, float lo, float hi) {
@@ -406,6 +410,7 @@ void SaveSettings() {
     IniPut("World", "TrackLightPercent", b);
     IniPut("World", "LampLight", world::lamps.on ? "1" : "0");
     IniPut("World", "TailLights", world::vis.tailLights ? "1" : "0");
+    IniPut("World", "LightCheck", lightcheck::withShot ? "1" : "0");
     IniPut("World", "LampLightCops", world::lamps.cops ? "1" : "0");
     IniPut("Police", "WreckCops", copwreck::on ? "1" : "0");
     IniPut("Police", "WreckCopsTough", copwreck::tough == 0 ? "0" : copwreck::tough == 1 ? "1" : "2");
@@ -2828,13 +2833,19 @@ void PathTick(float dt) {
     }
 }
 
+// a screenshot, and with it the test pictures of the light where there is light to test
+void TakeShot() {
+    shot::Request(S.shotMenu);
+    if (lightcheck::withShot && world::lamps.on && world::TrackIsDark()) lightcheck::Start();
+}
+
 // keys only while flying with the menu closed (the game gets no keyboard then); pad: X HUD, Y bars, B time, A picture
 void RegieKeys(WORD padHit) {
     using input::KeyHeld;
     static bool prev[8] = {};
     const int vk[8] = {'V', 'G', 'K', VK_DELETE, 'P', 'H', 'B', 'T'};
     const WORD pad[8] = {0, 0, 0, 0, 0, PAD_X, PAD_Y, PAD_B};
-    if (padHit & PAD_A) shot::Request(S.shotMenu);
+    if (padHit & PAD_A) TakeShot();
     for (int i = 0; i < 8; ++i) {
         bool down = KeyHeld(vk[i]);
         bool hit = (down && !prev[i]) || (padHit & pad[i]);
@@ -3690,7 +3701,7 @@ void CameraPage(Menu& m) {
     if (m.Action(F(L("Screenshot (%s)", "Screenshot (%s)"), KeyName(S.shotVk).c_str()).c_str(),
                  L("Speichert das nächste Bild als PNG in voller Auflösung, ohne dieses Menü. Pad: RB + Steuerkreuz runter.",
                    "Saves the next frame as a full-resolution PNG, without this menu. Pad: RB + D-pad down.")))
-        shot::Request(S.shotMenu);
+        TakeShot();
     SpectateSection(m, me);
     CamPositionsSection(m);
     FreecamSection(m, me);
@@ -4616,8 +4627,8 @@ void CopsPage(Menu& m) {
         static const char* const kDe[] = {"wenig", "normal", "viel"};
         static const char* const kEn[] = {"little", "normal", "a lot"};
         if (m.List(L("  Halten aus", "  They can take"), copwreck::tough, S.lang == 1 ? kDe : kEn, 3,
-                   L("Zählt, wie viel Tempo ein Aufprall den Cop kostet. Normal: ein Treffer mit 55 km/h Verlust reicht, sonst mehrere kleinere. Wenig: 30, viel: 95 km/h. Unfälle ohne dein Zutun zählen nur ein Drittel, Schilder und Zäune fast nichts.",
-                     "What counts is how much speed an impact costs the cop. Normal: one hit that takes off 55 km/h is enough, otherwise several smaller ones. Little: 30, a lot: 95 km/h. Crashes without your doing count a third, signs and fences next to nothing.")))
+                   L("Zählt, wie viel Tempo ein Aufprall den Cop kostet: Normal reichen 80 km/h auf einmal (wenig: 50, viel: 115), Rempler tun kaum etwas. Kracht er in andere Autos oder die eigene Straßensperre, zählt das fast voll. Ohne dein Zutun an Wand oder Schild geht keiner ganz kaputt.",
+                     "What counts is how much speed an impact costs the cop: normally 80 km/h at once will do (little: 50, a lot: 115), nudges hardly matter. Crashing into other cars or his own roadblock counts almost in full. Without your doing no wall or sign finishes him off.")))
             SaveSettings();
         if (m.Toggle(L("  Funk dazu", "  Radio lines"), copwreck::radio,
                      L("Passende Sprüche aus den Aufnahmen des Spiels, zum Beispiel „He's wrecked!“ von einem Kollegen.",
@@ -5435,7 +5446,15 @@ void VehicleLightsSection(Menu& m) {
                 ch |= Percent(m, L("  Wie hell", "  How bright"), world::lamps.power, 200);
                 ch |= m.Float(L("  Reichweite", "  Reach"), world::lamps.reach, 20.0f, 150.0f, 5.0f, "%.0f m");
                 ch |= m.Toggle(L("  Blaulicht auch", "  Police lights too"), world::lamps.cops, L("Der Lichtbalken der Polizei wirft Rot und Blau auf die Umgebung.", "The light bar of the police throws red and blue onto the surroundings."));
-                if (!world::TrackIsDark()) m.Info(L("  Gerade", "  Right now"), L("zu hell - bei Nacht oder Abend testen", "too bright - try it at night or in the evening"));
+                static const char* const kSeeDe[] = {"aus", "Teile färben", "Tiefe prüfen", "alle Teile", "ohne Kegelform"};
+                static const char* const kSeeEn[] = {"off", "colour the parts", "test the depth", "all parts", "no beam shape"};
+                m.List(L("  Prüf-Ansicht", "  Test view"), lightcheck::view, de ? kSeeDe : kSeeEn, 5,
+                       L("Zum Suchen dunkler Stellen. Teile färben: grün = bekommt Licht, blau = kein Licht reicht hin, rot = unbekanntes Material. Tiefe prüfen: gelb = richtig, rot = das Licht wird dort verworfen.",
+                         "For finding dark places. Colour the parts: green = gets light, blue = no light reaches it, red = unknown material. Test the depth: yellow = right, red = the light is refused there."));
+                ch |= m.Toggle(L("  Prüfbilder beim Screenshot", "  Test pictures with screenshots"), lightcheck::withShot,
+                               L("Jeder Screenshot legt dazu 7 kleine Bilder und eine Liste aller Streckenteile in scripts\\HP2Menu_Light ab. Damit lässt sich eine dunkle Stelle genau untersuchen.",
+                                 "Every screenshot also puts 7 small pictures and a list of all parts of the track into scripts\\HP2Menu_Light. With them a dark place can be examined closely."));
+                if (!world::TrackIsDark()) m.Info(L("  Gerade", "  Right now"), L("zu hell - bei Nacht testen", "too bright - try it at night"));
             }
             if (ch) SaveSettings();
         }
@@ -5452,8 +5471,8 @@ void VehicleLightsSection(Menu& m) {
                    "Like on the PS2: honking flashes your headlights. If they are already on, honking turns them into high beams."));
     }
     if (hooks & 4) {
-        static const char* const kCopDe[] = {"wie im Spiel (mit Sirene)", "alle Cop-Autos", "dein Auto"};
-        static const char* const kCopEn[] = {"as in the game (with siren)", "all cop cars", "your car"};
+        static const char* const kCopDe[] = {"mit Sirene (Original)", "alle Cop-Autos", "dein Auto"};
+        static const char* const kCopEn[] = {"with siren (original)", "all cop cars", "your car"};
         m.List(L("Blaulicht ohne Sirene", "Police lights without siren"), world::vis.coplights, de ? kCopDe : kCopEn, 3,
                L("Lässt den Lichtbalken blinken, ohne die Sirene anzuschalten. Nur bei Autos mit Blaulicht-Daten (Cop-Wagen, auch deine Cop-Version). Bei angehaltener Simulation steht das Blinken.",
                  "Flashes the light bar without switching the siren on. Only for cars with police light data (cop cars, also your cop version). The flashing stops while the simulation is paused."));
@@ -6501,6 +6520,7 @@ void RaceFlowFrame();
 
 void OnFrame(IDirect3DDevice8* dev) {
     shot::OnFrameStart(dev);  // before anything is drawn on top: the picture has no menu in it
+    lightcheck::OnPresent(dev);
     g_frameTid = GetCurrentThreadId();
     overlay3d::SetWatched(WatchedCar());
     double now = util::Seconds();
@@ -6535,7 +6555,7 @@ void OnFrame(IDirect3DDevice8* dev) {
         else ToggleFreecam(g_menu);
         open = g_menu.IsOpen();
     }
-    if (g_in.screenshotPressed) shot::Request(S.shotMenu);
+    if (g_in.screenshotPressed) TakeShot();
     if (g_in.autopilotPressed && game::Ok()) {
         ap::cfg.on = !ap::cfg.on;
         if (ap::cfg.on) g_cruise = false;
@@ -6558,6 +6578,8 @@ void OnFrame(IDirect3DDevice8* dev) {
             if (ok) g_menu.Notify(L("Screenshot gespeichert: %s", "Screenshot saved: %s"), file.c_str());
             else g_menu.Notify(L("Screenshot fehlgeschlagen (siehe Log)", "Screenshot failed (see log)"));
         }
+        while (lightcheck::TakeResult(file, ok))
+            g_menu.Notify(ok ? L("Prüfbilder gespeichert: %s", "Test pictures saved: %s") : L("Prüfbilder unvollständig: %s", "Test pictures incomplete: %s"), file.c_str());
     }
     hooks::SetBlockGameInput((open && S.blockInput) || (g_freecam && !open));
     PadFrame(open, now);

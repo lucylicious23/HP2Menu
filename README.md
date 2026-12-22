@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/lucylicious23/HP2Menu/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2f81f7?style=for-the-badge" alt="Download the latest release"></a>
-  <img src="https://img.shields.io/badge/version-0.38-30363d?style=for-the-badge" alt="Version 0.38">
+  <img src="https://img.shields.io/badge/version-0.39-30363d?style=for-the-badge" alt="Version 0.39">
   <img src="https://img.shields.io/badge/game-1.32.20--R-30363d?style=for-the-badge" alt="Game version 1.32.20-R">
   <img src="https://img.shields.io/badge/license-MIT-30363d?style=for-the-badge" alt="MIT License">
 </p>
@@ -165,7 +165,7 @@ All controls, including the free camera and driving, are listed in [docs/INSTALL
 
 ## Project status
 
-Version 0.34.1 was the first public release, 0.38 is the current version. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
+Version 0.34.1 was the first public release, 0.39 is the current version. Most features have been tested in the game. The rest are marked *Untested* in the [feature list](docs/FEATURES.md).
 
 > [!WARNING]
 > Known problems:
@@ -189,7 +189,7 @@ You need Visual Studio 2022 with *Desktop development with C++*. Visual Studio 2
 build.bat
 ```
 
-The plugin is written to `build\HP2Menu.asi`. `release.bat 0.38` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The plugin is written to `build\HP2Menu.asi`. `release.bat 0.39` also packs the release ZIP into `release\`, with the default settings from `dist\HP2Menu.ini`. How the menu hooks into the game, and the source layout, are described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## How this was made
 
