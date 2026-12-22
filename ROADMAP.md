@@ -17,7 +17,7 @@ What HP2Menu can do today, what is being worked on, and what is planned. The com
 
 - **Use the game's own systems.** Every feature uses code, data or effects that are already in the game, active or dormant, or combines them. Night is fog, light and headlights together; rain is the particle engine plus the wet asphalt surface. Features that would need new graphics, particles or shaders are out of scope.
 - **Change things live.** As much as possible should work during a race, without a restart.
-- **Bring the PC version closer to the PlayStation 2 version.** EA Seattle made the PC version and EA Black Box made the PS2 version. The engine can do things that the PC version never used or showed: headlight glows, a hidden replay system, cut vehicles.
+- **Bring the PC version closer to the PlayStation 2 version.** EA Seattle made the PC version and EA Black Box made the PS2 version. The engine can do things that the PC version never used or showed: headlight glows, cut vehicles, a replay button in the pause menu. Its replays also lack the camera work of the PS2 version.
 - **Fix real bugs of the original**, such as the car loader writing the anti-roll bar values over anti-dive and anti-squat.
 
 ## Available
@@ -30,7 +30,7 @@ A summary by area. Details and test status are in [docs/FEATURES.md](docs/FEATUR
 - **Profile:** points, unlocks, backups, all career events playable.
 - **Teleport:** waypoints, checkpoint, coordinates, race leader, nearest cop, long-distance track loading.
 - **Camera:** free camera, cinema camera, car cameras, camera paths, screenshots, spectating any car.
-- **Replay:** watch replays during and after a race, hidden pause menu button, recordings up to 60 minutes.
+- **Replay:** cinema and free camera in replays, start a replay during a race, automatic replay after a race, hidden pause menu button, recordings up to 60 minutes.
 - **Other cars, police and race:** group and per-car control, formations, pursuit control, arrest options, instant win, chaos mode.
 - **World and time:** moods, fog, light and sun, visibility, gravity, time scale, 3D debug overlays.
 - **Weather:** time of day, thunderstorm, lightning, rain, wet roads.

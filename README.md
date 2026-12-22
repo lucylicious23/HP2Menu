@@ -21,7 +21,7 @@
 
 ![A police Lamborghini drifts past a rolled-over patrol car during a pursuit in a thunderstorm](docs/images/hero.jpg)
 
-With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera, replays like on the PlayStation 2, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
+With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press **F8** in the game, and a menu opens with more than a hundred features. They include a free camera, a TV-style cinema camera that also films replays, a full physics editor, night, thunderstorms and rain, police and AI control, cut vehicles and full Xbox controller support. HP2Menu makes extensive use of the game's original engine and assets without modifying the existing game files on disk.
 
 > [!NOTE]
 > Unofficial fan project. Not affiliated with or endorsed by Electronic Arts. *Need for Speed* and *Hot Pursuit 2* are trademarks of Electronic Arts Inc. This repository contains no game files. You need your own copy of the game.
@@ -50,7 +50,7 @@ With an ASI loader installed, drop HP2Menu.asi into the scripts folder and press
 
 - Free camera with zoom, roll and photo mode. Screenshots on F12, with or without the menu.
 - A cinema camera that films the race like a TV broadcast: roadside cameras, crane shots, tracking shots and helicopter views, with cuts between them.
-- Watch a replay of the current race in the game's own replay player. The pause menu gets back its hidden "Quit To Replay" button, and replays can run automatically after each race, as on the PlayStation 2.
+- Better replays. The PC version offers a replay only in the end-of-race menu, and shows it with its ordinary cameras. HP2Menu adds the cinema camera and the free camera, starts a replay in the middle of a race, brings back the hidden "Quit To Replay" button in the pause menu, and can run a replay automatically after each race, as on the PlayStation 2.
 - Car cameras, camera paths from keyframes, and spectating any car on the track.
 
 ### <img src="docs/icons/weather.svg" width="24" height="24" alt=""> Weather and time of day

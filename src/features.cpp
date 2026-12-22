@@ -1357,8 +1357,8 @@ void MainPage(Menu& m) {
                                       "Waypoints, start line, leader, nearest cop, coordinates, reload track."));
     m.Sub(L("Kamera", "Camera"), CameraPage, L("Freecam und jedem Auto zuschauen.", "Free camera and spectating any car."));
     m.Sub("Replay", ReplayPage,
-          L("Das laufende Rennen als Replay ansehen (der versteckte Replay-Player des PC-Spiels), Pause und Tempo, Aufnahmestatus, Kino-Kamera.",
-            "Watch the current race as a replay (the PC game's hidden replay player), pause and speed, recording status, cinema camera."));
+          L("Das laufende Rennen als Replay ansehen (im Replay-Player des Spiels), Pause und Tempo, Aufnahmestatus, Kino-Kamera.",
+            "Watch the current race as a replay (in the game's own replay player), pause and speed, recording status, cinema camera."));
     m.Sub(L("Andere Autos", "Other Cars"), OtherCarsPage,
           L("Cops, Gegner und Verkehr: wegschleudern, festhalten, herholen, Kraftfeld, jedes Auto einzeln.",
             "Cops, racers and traffic: launch, hold, fetch, force field, every car on its own."));

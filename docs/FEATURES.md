@@ -103,11 +103,14 @@ Applies from the next race started from the main menu.
 
 ## Replay
 
+The PC version has a replay of its own: *View Replay* in the end-of-race menu, with pause and six speeds, shown with the game's ordinary cameras. HP2Menu builds on it.
+
 | Feature | Status |
 |---|---|
-| Watch a replay of the current race in the game's own replay player | Tested |
-| Hidden "Quit To Replay" button in the pause menu. The button exists in the game's pause menu, but the developers hid and disabled it. | Tested |
-| Pause, speed from 0.125x to 4x, stop, free camera and menu during the replay | Tested |
+| Start a replay in the middle of a race, without finishing it | Tested |
+| Cinema camera and free camera in replays | Tested |
+| Hidden "Quit To Replay" button in the pause menu. The game has the button, its text in every language and its function, but the developers hid and disabled it. | Tested |
+| Pause, speed (the game's steps from 0.125x to 4x) and stop from the menu | Tested |
 | Automatic replay after the race, as on the PlayStation 2, optionally with the cinema camera | Tested |
 | Recording length up to 60 minutes instead of about 12 | Untested |
 | Reason and time shown when a replay stops early, with the menu action that came before | Tested |

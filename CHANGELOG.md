@@ -2,6 +2,10 @@
 
 Version 0.34.1 is the first public release. The versions before it were development builds.
 
+## Unreleased
+
+- Corrected the description of the replay page and the docs: the PC version does have replays, in the end-of-race menu. Only the pause menu button was hidden.
+
 ## 0.34.1 (first public release)
 
 - Screenshots can include the menu (Camera > Screenshot > Include the menu). Windows snips do not work while the game runs in full screen.
